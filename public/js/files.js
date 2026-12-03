@@ -46,6 +46,14 @@ export async function saveSetting(key, value) {
   }
 }
 
+export async function removeSetting(key) {
+  try {
+    await dbRequest('readwrite', (s) => s.delete(key));
+  } catch {
+    // 消せなくても作業は続けられる
+  }
+}
+
 // GPXのフォルダを選ぶ。キャンセルなら null
 export async function pickFolder() {
   const opts = { mode: 'readwrite' };

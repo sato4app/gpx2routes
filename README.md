@@ -5,7 +5,6 @@
 ルートごとに地図で新旧の線を見比べて **OK / NG** を押していき、OK にしたルートだけを geojson に保存します。判断の内容は判断ファイル（`…-判断.json`）に残るので、途中でやめても続きから再開できます。
 
 - ブラウザだけで動きます（インストール不要）。読み込んだファイルを外部へ送ることはありません。
-- 処理の規則は Python版（[python/](python/)）と同じで、同じGPXからは同じルートができます。
 - 出力はルートだけで、標高は入りません。
 
 **アプリ**: https://sato4app.github.io/gpx2routes/
@@ -23,7 +22,6 @@ public/            アプリ本体（GitHub Pages で公開するフォルダ）
     readers.js     GPX・基準geojsonの読み込み
     files.js       フォルダの読み書き・ダウンロード・設定の記憶
     geo.js         距離の計算
-python/            Python版（判断ファイルを .ini で書き換える方式）
 .github/workflows/
   pages.yml        public を GitHub Pages に公開する
 ```
@@ -48,7 +46,8 @@ python -m http.server 8000 --directory public
 
 ## 使い方
 
-1. **基準geojson を選ぶ**：「基準geojson」の「選ぶ」で MapGPS-…geojson を選びます。一度選べばブラウザが覚えていて、次からは自動で読み込みます。
+1. **基準geojson を読み込む**：「基準geojson」の「読み込む」で MapGPS-…geojson を選びます。一度選べばブラウザが覚えていて、次からは自動で読み込みます。
+   - 「クリア」で読み込んだ基準geojson を消し、自動読み込みも解除します。GPX と判断はそのまま残ります。
 2. **GPXを開く**：「フォルダを開く」で、GPXのあるフォルダ（trail-album の出力フォルダなど）を選びます。
    - フォルダに判断ファイル（`<GPX名>-判断.json`）があれば、続きから始めます。
    - GPXが複数あれば、どれを開くか選びます。

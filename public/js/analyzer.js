@@ -1,4 +1,4 @@
-// GPXの軌跡を既存ルートに当てはめ、ルートごとに線を作る（Python版 gpx2routes.py と同じ規則）
+// GPXの軌跡を既存ルートに当てはめ、ルートごとに線を作る
 //
 // 判断（dec）の形:
 // {
@@ -311,7 +311,7 @@ export function buildRoute(rid, nos, rev, st, { P, gps, routes }) {
   return { sId, eId, feature, kept, removed, stat, warns, newLine: newFull, oldLine: oldFull };
 }
 
-// 小数5桁に丸める（Python版の round(x, 5) と同じ結果になるよう、toFixed で丸める）
+// 小数5桁に丸める
 function round5(x) {
   return parseFloat(x.toFixed(5));
 }

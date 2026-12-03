@@ -49,7 +49,7 @@ export class MapView {
     L.control.layers(bases, {
       'GPXの軌跡': this.g.track, 'ルート': this.g.routes, 'GPXの点（番号）': this.g.pts, '既存ポイント': this.g.gps,
     }, { position: 'topright' }).addTo(map);
-    L.control.scale({ imperial: false }).addTo(map);
+    L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
     // 地図をクリックしたら、近く（18ピクセル以内）のGPXの点を全部渡す。
     // 往復した道では点が重なるので、どれを使うかは app.js が区間の番号から決める
     map.on('click', (e) => this.h.onPointsClick(this.pointsNear(e.latlng, 18), null));

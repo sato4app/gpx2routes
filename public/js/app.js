@@ -159,6 +159,18 @@ function chooseGpx(handles) {
   });
 }
 
+// 読み込んだ基準geojson を消す。自動読み込みも解除する（残すと、開き直したときにまた読み込まれてしまうため）
+// GPX と判断はそのまま残すので、別の基準geojson を読み込めば判断の続きができる
+async function clearBase() {
+  if (!confirm(`基準geojson「${state.baseName}」をクリアしますか？\n次からの自動読み込みも解除されます。`)) return;
+  state.base = null;
+  state.baseName = '';
+  setMode('exclude', false);
+  await files.removeSetting('base');
+  update();
+  toast('基準geojson をクリアしました');
+}
+
 // ===== 保存 =====
 async function save() {
   if (!state.ana) return;
@@ -300,6 +312,7 @@ function renderHeader() {
     : '未選択';
   $('btnSave').disabled = !state.ana;
   $('btnDecision').disabled = !state.gpx;
+  $('btnBaseClear').disabled = !state.base;
   $('dirtyMark').hidden = !state.dirty;
 }
 
@@ -316,7 +329,7 @@ function startHtml() {
     <section class="sec">
       <h2>はじめに</h2>
       <ol class="steps">
-        ${step(!!state.base, 1, '上の「基準geojson」の「選ぶ」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>一度選べば、次からは自動で読み込みます。</small>')}
+        ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>一度選べば、次からは自動で読み込みます。</small>')}
         ${step(!!state.gpx, 2, `${files.canUseFolder ? '「フォルダを開く」で、GPXのあるフォルダを選びます。<br><small>判断ファイルがあれば続きから始め、保存もそのフォルダへ直接行います。</small>' : '「ファイルを選ぶ」で GPX を選びます。'}`)}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
         ${step(false, 4, '「保存」で、OK のルートの geojson と、判断ファイル（…-判断.json）を保存します。')}
@@ -676,6 +689,7 @@ async function init() {
   $('btnFolder').onclick = () => openFolder();
   $('btnDecision').onclick = () => $('inDecision').click();
   $('btnSave').onclick = save;
+  $('btnBaseClear').onclick = clearBase;
   $('inBase').onchange = async (e) => { const f = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
   $('inGpx').onchange = async (e) => { const f = await readFileInput(e.target); if (f) loadGpx(f.text, f.name); };
   $('inDecision').onchange = async (e) => { const f = await readFileInput(e.target); if (f) loadDecisionText(f.text); };

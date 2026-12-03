@@ -8,6 +8,10 @@ const TILES = [
   ['写真', 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'],
 ];
 const CENTER = [34.853667, 135.472041]; // 箕面大滝
+const ZOOM_SNAP = 0.1;  // ズームレベルの刻み（スライダー・表示と同じ小数点1位）
+const ZOOM_DELTA = 0.5; // 左上の＋／−ボタン1回で変えるズーム
+const ZOOM_RANGE = [15, 20]; // 地図のズームの範囲（右下のスライダーも同じ）。長い距離のGPXは想定しない
+const SLIDER_HIDE_MS = 5000;  // スライダーを操作しないままこの時間が経ったら閉じる
 
 export const COLORS = {
   todo: '#e8710a',  // 未判断
@@ -23,7 +27,9 @@ export class MapView {
   // handlers: { onPointsClick(近くの点の番号[近い順], クリックしたルートID または null) }
   constructor(el, handlers) {
     this.h = handlers;
-    const map = L.map(el, { zoomControl: true }).setView(CENTER, 14);
+    const map = L.map(el, {
+      zoomControl: true, zoomSnap: ZOOM_SNAP, zoomDelta: ZOOM_DELTA, minZoom: ZOOM_RANGE[0], maxZoom: ZOOM_RANGE[1],
+    }).setView(CENTER, ZOOM_RANGE[0]);
     this.map = map;
     const bases = {};
     TILES.forEach(([label, url], i) => {
@@ -50,6 +56,8 @@ export class MapView {
       'GPXの軌跡': this.g.track, 'ルート': this.g.routes, 'GPXの点（番号）': this.g.pts, '既存ポイント': this.g.gps,
     }, { position: 'topright' }).addTo(map);
     L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+    // 右下の角は後から足した部品ほど上に積まれるので、スケールの後に足すとスケールの上に並ぶ
+    addZoomLevelControl(map);
     // 地図をクリックしたら、近く（18ピクセル以内）のGPXの点を全部渡す。
     // 往復した道では点が重なるので、どれを使うかは app.js が区間の番号から決める
     map.on('click', (e) => this.h.onPointsClick(this.pointsNear(e.latlng, 18), null));
@@ -156,6 +164,73 @@ export class MapView {
   invalidate() {
     this.map.invalidateSize();
   }
+}
+
+// 右下の「z=xx.y」ボタン。押すと左にスライダーが出て、ズームを ZOOM_SNAP 刻みで変えられる
+// スライダーは、もう一度押すか、操作しないまま SLIDER_HIDE_MS 経つと閉じる
+function addZoomLevelControl(map) {
+  const ctl = L.control({ position: 'bottomright' });
+  ctl.onAdd = () => {
+    const box = L.DomUtil.create('div', 'zoom-level');
+    const wrap = L.DomUtil.create('span', 'zoom-slider', box);
+    wrap.hidden = true;
+    const slider = L.DomUtil.create('input', '', wrap);
+    slider.type = 'range';
+    slider.min = String(ZOOM_RANGE[0]);
+    slider.max = String(ZOOM_RANGE[1]);
+    slider.step = String(ZOOM_SNAP);
+    slider.setAttribute('aria-label', 'ズームレベル');
+    const btn = L.DomUtil.create('button', 'zoom-btn', box);
+    btn.type = 'button';
+    btn.title = 'ズームレベル（クリックで調整するスライダーを表示）';
+    btn.setAttribute('aria-expanded', 'false');
+
+    const show = (z = map.getZoom()) => {
+      btn.textContent = `z=${z.toFixed(1)}`;
+      if (!wrap.hidden) slider.value = String(z);
+    };
+
+    // 閉じるまでの時間は、スライダーを操作するたびに数え直す。つまみを押さえている間は数えない
+    let hideTimer = null;
+    let holding = false;
+    const restartHide = () => {
+      clearTimeout(hideTimer);
+      if (!holding && !wrap.hidden) hideTimer = setTimeout(() => setOpen(false), SLIDER_HIDE_MS);
+    };
+    const setOpen = (open) => {
+      wrap.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) show();
+      restartHide();
+    };
+    btn.addEventListener('click', () => setOpen(wrap.hidden));
+    slider.addEventListener('input', () => {
+      map.setZoom(+slider.value, { animate: false });
+      restartHide();
+    });
+    slider.addEventListener('keydown', restartHide);
+    slider.addEventListener('pointerdown', () => {
+      holding = true;
+      clearTimeout(hideTimer);
+    });
+    // つまみを離す場所はスライダーの外のこともあるので、window で受ける
+    const release = () => {
+      if (!holding) return;
+      holding = false;
+      restartHide();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    // ズームのアニメーション中は行き先のズームを先に出す
+    map.on('zoomanim', (e) => show(e.zoom));
+    map.on('zoom zoomend', () => show());
+    // ボタンやスライダーの操作が、地図のクリック（点の除外など）やドラッグ・ホイールにならないようにする
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    show();
+    return box;
+  };
+  ctl.addTo(map);
 }
 
 export function escapeHtml(s) {

@@ -305,6 +305,32 @@ details.sec[open] > summary { margin-bottom: 8px; }
 .leaflet-tooltip.lbl.mark { color: #c5221f; }
 .leaflet-tooltip.lbl.gps.hot { font-size: 14px; }
 
+/* ===== 地図右下のズームレベル（z=xx.y）とスライダー ===== */
+.zoom-level { display: flex; align-items: center; gap: 6px; }
+.zoom-level .zoom-btn,
+.zoom-level .zoom-slider {
+  border: 2px solid rgb(0 0 0 / 20%);
+  border-radius: 4px;
+  background: #fff;
+  background-clip: padding-box;
+}
+.zoom-level .zoom-btn {
+  min-width: 64px;
+  padding: 3px 8px;
+  color: #333;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.zoom-level .zoom-btn:hover { background-color: #f4f4f4; }
+.zoom-level .zoom-btn[aria-expanded="true"] { border-color: #2f6b4f; }
+.zoom-level .zoom-slider { display: flex; align-items: center; padding: 4px 8px; }
+.zoom-level .zoom-slider[hidden] { display: none; }
+.zoom-level .zoom-slider input { width: 180px; margin: 0; accent-color: #2f6b4f; cursor: pointer; }
+
 /* ===== ダイアログ・ドロップ・知らせ ===== */
 dialog {
   border: 1px solid var(--border);

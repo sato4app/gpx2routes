@@ -106,8 +106,8 @@ async function clearBase() {
 }
 
 // ===== ファイル(GeoJSON)出力 =====
-// OK としたルートすべてを1つの geojson にしてダウンロードする
-function exportGeojson() {
+// OK としたルートすべてを1つの geojson にして、選んだフォルダ・ファイル名で書き出す
+async function exportGeojson() {
   if (!state.ana) return;
   const routes = state.ana.routes;
   const ok = routes.filter((r) => r.st.status === STATUS.ok);
@@ -116,9 +116,16 @@ function exportGeojson() {
     return;
   }
   const todo = routes.filter((r) => r.st.status === STATUS.todo).length;
-  const name = outName();
-  files.download(name, JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2));
-  toast(`OK のルート ${ok.length} 本を出力しました: ${name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
+  const text = JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2);
+  let out;
+  try {
+    out = await files.saveGeojson(outName(), text);
+  } catch (e) {
+    alert(`出力できませんでした: ${e.message}`);
+    return;
+  }
+  if (!out) return;   // 保存先を選ぶ画面でキャンセルした
+  toast(`OK のルート ${ok.length} 本を${out.downloaded ? 'ダウンロード' : '出力'}しました: ${out.name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
   state.dirty = false;
   renderHeader();
 }
@@ -248,7 +255,7 @@ function startHtml() {
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>一度選べば、次からは自動で読み込みます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
-        ${step(false, 4, '「ファイル(GeoJSON)出力」で、OK としたルートすべてを geojson でダウンロードします。')}
+        ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。</p>
     </section>`;

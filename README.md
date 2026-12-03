@@ -8,10 +8,12 @@
 - 処理の規則は Python版（[python/](python/)）と同じで、同じGPXからは同じルートができます。
 - 出力はルートだけで、標高は入りません。
 
+**アプリ**: https://sato4app.github.io/gpx2routes/
+
 ## 構成
 
 ```
-public/            アプリ本体（GitHub Pages などで公開するフォルダ）
+public/            アプリ本体（GitHub Pages で公開するフォルダ）
   index.html
   style.css
   js/
@@ -22,19 +24,27 @@ public/            アプリ本体（GitHub Pages などで公開するフォル
     files.js       フォルダの読み書き・ダウンロード・設定の記憶
     geo.js         距離の計算
 python/            Python版（判断ファイルを .ini で書き換える方式）
+.github/workflows/
+  pages.yml        public を GitHub Pages に公開する
 ```
 
 ## 動かし方
 
-ES モジュールを使っているため、`index.html` を直接開くのではなく、ローカルサーバー経由で開きます。
+ブラウザで https://sato4app.github.io/gpx2routes/ を開きます。サーバーの起動などは要りません。
+
+「フォルダを開く」（GPXのフォルダへ直接保存）は Chrome・Edge で使えます。ほかのブラウザでは「ファイルを選ぶ」で開き、保存はダウンロードになります。
+
+### 公開のしくみ
+
+`main` に push するたびに、GitHub Actions（`.github/workflows/pages.yml`）が `public` フォルダを GitHub Pages に公開します。
+リポジトリの Settings → Pages → Source は「GitHub Actions」にしておきます（「Deploy from a branch」のままだと、ルートに index.html が無いため README.md が表示されます）。
+
+公開前に手元で確かめるときは、ES モジュールのため `index.html` を直接開くのではなく、ローカルサーバー経由で開きます。
 
 ```powershell
 python -m http.server 8000 --directory public
+# ブラウザで http://localhost:8000 を開く
 ```
-
-ブラウザで `http://localhost:8000` を開きます。GitHub Pages で公開する場合は `public` フォルダを公開してください。
-
-「フォルダを開く」（GPXのフォルダへ直接保存）は Chrome・Edge で、`https` か `localhost` のときに使えます。ほかのブラウザでは「ファイルを選ぶ」で開き、保存はダウンロードになります。
 
 ## 使い方
 

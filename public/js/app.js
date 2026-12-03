@@ -197,7 +197,7 @@ function onPointsClick(cands, lineRid) {
     const f = fileOf(a);
     const same = cands.filter((n) => fileOf(n) === f);
     if (!same.length) {
-      if (cands.length) toast(`区間の点は、今の区間と同じGPX（${f.name}）から選んでください`);
+      if (cands.length) toast(`区間の点は、今の区間と同じGPX（${f.name}）から選んでください。別のGPXで歩いた区間は「使わなかった区間」の「こちらを使う」で切り替えられます`, 6000);
       return;
     }
     const ref = state.mode === 'rangeStart' ? a : b;
@@ -407,6 +407,17 @@ function removedHtml(r) {
 
 function unusedHtml(u) {
   const label = `#${u.a}〜#${u.b}　${esc(u.A)} → ${esc(u.B)}${fileNote(u.a)}`;
+  // 同じルートの別の通過（別のGPXで歩いた区間など）: こちらに切り替えられる
+  if (u.rid) {
+    return `
+    <div class="unused">
+      <span>${label}</span><span class="muted small">${esc(u.reason)}</span>
+      <div class="full">
+        <button type="button" class="btn btn-small" data-action="use-pass" data-rid="${esc(u.rid)}" data-range="${u.a}-${u.b}">こちらを使う</button>
+        <span class="muted small">${esc(u.rid)} を、この区間で作り直します（判断は未判断に戻ります）</span>
+      </div>
+    </div>`;
+  }
   if (u.reason !== '既存ルートなし') return `<div class="unused"><span>${label}</span><span class="muted small">${esc(u.reason)}</span></div>`;
   // 当てる候補: どちらかの端点を含む既存ルート
   const cands = [...state.base.routes.keys()].filter((rid) => {
@@ -484,6 +495,15 @@ function onPanelClick(e) {
     case 'exclude-clear': rd(rid).exclude = []; changed(); break;
     case 'loop-reset': delete rd(rid).loopM; changed(); break;
     case 'global-reset': state.dec.global = { ...DEFAULT_GLOBAL }; changed(); break;
+    case 'use-pass': {
+      // 「使わなかった区間」の別の通過に切り替える（区間を指定すると、analyzer がその通過を使う）
+      const s = rd(el.dataset.rid);
+      s.range = el.dataset.range.split('-').map(Number);
+      s.status = STATUS.todo;
+      state.dirty = true;
+      selectRoute(el.dataset.rid);
+      break;
+    }
     default:
   }
 }

@@ -145,11 +145,10 @@ export function analyze(base, gpx, dec) {
   marks.sort((a, b) => a.no - b.no);
 
   // ---- 区間（自動） ----
-  // 同じルートを何度も歩いたとき（複数のGPXを含む）は、先に歩いた方を使う
-  const auto = new Map();   // ルートID → { nos, rev, origin }
   const unused = [];
+  const passes = new Map();  // ルートID → そのルートを通った区間 [{ leg, rev }]（歩いた順）
   for (const leg of legs) {
-    const { a, b, A, B } = leg;
+    const { A, B } = leg;
     if (A === B) { unused.push({ ...leg, reason: '同じ点に戻っただけ' }); continue; }
     let rid = byPair.get(`${A}|${B}`), rev = false;
     if (!rid && byPair.has(`${B}|${A}`)) { rid = byPair.get(`${B}|${A}`); rev = true; }
@@ -157,9 +156,22 @@ export function analyze(base, gpx, dec) {
       unused.push({ ...leg, reason: '既存ルートなし' });
       continue;
     }
-    if (auto.has(rid)) { unused.push({ ...leg, reason: `${rid} の2回目` }); continue; }
-    auto.set(rid, { nos: rangeNos(a, b), rev, origin: `#${a}〜#${b}  ${A} → ${B}` });
+    if (!passes.has(rid)) passes.set(rid, []);
+    passes.get(rid).push({ leg, rev });
   }
+  // 同じルートを何度も通ったとき（複数のGPXを含む）は、区間の指定と同じ通過があればそれを、なければ最初の通過を使う。
+  // 使わない通過は「使わなかった区間」に出し、画面から切り替えられるようにする（rid を持たせる）
+  const auto = new Map();   // ルートID → { nos, rev, origin }
+  for (const [rid, list] of passes) {
+    const r = dec.routes?.[rid]?.range;
+    const use = (r && list.find(({ leg }) => leg.a === Math.min(...r) && leg.b === Math.max(...r))) || list[0];
+    for (const p of list) {
+      if (p !== use) unused.push({ ...p.leg, rid, reason: `${rid} の別の通過` });
+    }
+    const { a, b, A, B } = use.leg;
+    auto.set(rid, { nos: rangeNos(a, b), rev: use.rev, origin: `#${a}〜#${b}  ${A} → ${B}` });
+  }
+  unused.sort((x, y) => x.a - y.a);
   const unusedNoRoute = unused.filter((u) => u.reason === '既存ルートなし');
   for (const u of unusedNoRoute) {
     warns.push(`#${u.a}〜#${u.b}（${u.A} → ${u.B}）は既存ルートがないため使っていません`);

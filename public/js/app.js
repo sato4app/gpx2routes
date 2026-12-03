@@ -1,6 +1,6 @@
 // GPX2Routes: 画面全体の制御
-// 流れ: 基準geojson と GPX を読み込む → ルートごとに地図を見て OK / NG・調整 → 保存（geojson と 判断ファイル）
-import { readGpx, readBase } from './readers.js';
+// 流れ: 基準geojson と GPX を読み込む → ルートごとに地図を見て OK / NG・調整 → ファイル(GeoJSON)出力（OK のルート）
+import { readGpx, joinGpx, readBase } from './readers.js';
 import {
   analyze, DEFAULT_GLOBAL, GLOBAL_LABELS, STATUS, JOIN, nearestIds, timeStr, fmtNos, isIdLike,
 } from './analyzer.js';
@@ -11,14 +11,12 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   base: null, baseName: '',
-  gpx: null, gpxName: '',
-  dir: null,          // GPXのフォルダ（フォルダを開いたときだけ）
+  gpx: null,          // 読み込んだGPX（複数のときはまとめたもの。readers.js の joinGpx）
   dec: null,          // 判断
   ana: null,          // 解析結果
   selected: null,     // 選んでいるルートID
   mode: 'exclude',    // 地図の点をクリックしたとき: exclude（除外の切替） / rangeStart / rangeEnd
   dirty: false,
-  savedOnce: false,
   open: { warns: true, marks: false, unused: true, global: false },
 };
 
@@ -39,42 +37,17 @@ function changed() {
   update();
 }
 
-const stem = () => state.gpxName.replace(/\.gpx$/i, '');
-const decisionName = () => `${stem()}-判断.json`;
-const outName = () => `${stem()}.geojson`;
-
-function decisionToSave() {
-  const routes = {};
-  for (const [rid, s] of Object.entries(state.dec.routes)) {
-    const c = {};
-    for (const [k, v] of Object.entries(s)) {
-      if (v == null || (Array.isArray(v) && !v.length)) continue;
-      c[k] = v;
-    }
-    if (Object.keys(c).length) routes[rid] = c;
-  }
-  return {
-    app: 'gpx2routes', version: 1, savedAt: new Date().toISOString(),
-    gpx: state.gpxName, pointCount: state.gpx.pts.length, base: state.baseName,
-    global: state.dec.global, renames: state.dec.renames, routes,
-  };
+// 出力のファイル名: GPXが1つなら <GPX名>.geojson、複数なら <最初のGPX名>_ほかN件.geojson
+function outName() {
+  const [first, ...rest] = state.gpx.files;
+  const stem = first.name.replace(/\.gpx$/i, '');
+  return rest.length ? `${stem}_ほか${rest.length}件.geojson` : `${stem}.geojson`;
 }
 
-function applyDecision(obj, { ask = true } = {}) {
-  if (!obj || obj.app !== 'gpx2routes') throw new Error('gpx2routes の判断ファイルではありません');
-  if (ask && (obj.gpx !== state.gpxName || obj.pointCount !== state.gpx.pts.length)) {
-    if (!confirm(`この判断ファイルは「${obj.gpx}」（${obj.pointCount}点）のものです。\n今のGPX「${state.gpxName}」（${state.gpx.pts.length}点）に読み込みますか？`)) return false;
-  }
-  state.dec = {
-    global: { ...DEFAULT_GLOBAL, ...(obj.global || {}) },
-    renames: obj.renames || {},
-    routes: obj.routes || {},
-  };
-  if (obj.base && state.baseName && obj.base !== state.baseName) {
-    toast(`判断ファイルは基準「${obj.base}」で作られています（今は「${state.baseName}」）`, 6000);
-  }
-  return true;
-}
+// 番号の点が入っているGPX
+const fileOf = (no) => state.gpx.files[state.gpx.pts[no - 1].file];
+// GPXが複数のときだけ、番号の点が入っているGPXの名前を添える
+const fileNote = (no) => (state.gpx.files.length > 1 ? `（${esc(fileOf(no).name)}）` : '');
 
 // ===== 読み込み =====
 async function setBase(text, name, remember = true) {
@@ -90,73 +63,34 @@ async function setBase(text, name, remember = true) {
 }
 
 function confirmDiscard() {
-  return !state.dirty || confirm('保存していない判断があります。破棄して別のGPXを開きますか？');
+  return !state.dirty || confirm('出力していない判断があります。破棄して別のGPXを開きますか？');
 }
 
-function loadGpx(text, name, dir = null, decisionText = null) {
-  let gpx;
-  try {
-    gpx = readGpx(text);
-    if (!gpx.pts.length) throw new Error('軌跡の点がありません');
-  } catch (e) {
-    alert(`GPXを読み込めませんでした: ${e.message}`);
-    return;
+// GPX を読み込む（list: [{ name, text }]）。複数なら1つにまとめ、続けて判断できるようにする。
+// 読めないGPXがあっても、ほかのGPXは読み込む
+function loadGpx(list) {
+  const read = [], bad = [];
+  for (const { name, text } of list) {
+    try {
+      const pts = readGpx(text);
+      if (!pts.length) throw new Error('軌跡の点がありません');
+      read.push({ name, pts });
+    } catch (e) {
+      bad.push(`${name}: ${e.message}`);
+    }
   }
+  if (bad.length) alert(`次のGPXを読み込めませんでした:\n${bad.join('\n')}`);
+  if (!read.length) return;
+  const gpx = joinGpx(read);
   state.gpx = gpx;
-  state.gpxName = name;
-  state.dir = dir;
   state.dec = newDecision();
   state.selected = null;
   state.mode = 'exclude';
   state.dirty = false;
-  state.savedOnce = false;
-  let resumed = false;
-  if (decisionText) {
-    try {
-      resumed = applyDecision(JSON.parse(decisionText), { ask: true });
-    } catch (e) {
-      alert(`判断ファイル「${decisionName()}」を読み込めませんでした: ${e.message}`);
-    }
-  }
   update();
   mapView.fitTrack(gpx);
-  if (resumed) toast(`判断ファイル「${decisionName()}」を読み込みました。続きから判断できます`, 5000);
+  if (read.length > 1) toast(`GPXを ${read.length} 件まとめて読み込みました`);
   selectNextTodo(true);
-}
-
-async function openFolder(dir) {
-  if (!confirmDiscard()) return;
-  dir ??= await files.pickFolder();
-  if (!dir) return;
-  const gpxs = await files.listGpx(dir);
-  if (!gpxs.length) {
-    alert(`フォルダ「${dir.name}」に GPX ファイルがありません`);
-    return;
-  }
-  const h = gpxs.length === 1 ? gpxs[0] : await chooseGpx(gpxs);
-  if (!h) return;
-  const text = await (await h.getFile()).text();
-  const s = h.name.replace(/\.gpx$/i, '');
-  const decText = await files.readFromFolder(dir, `${s}-判断.json`);
-  loadGpx(text, h.name, dir, decText);
-}
-
-function chooseGpx(handles) {
-  return new Promise((resolve) => {
-    const dlg = $('gpxDialog');
-    const box = $('gpxChoices');
-    box.innerHTML = '';
-    handles.forEach((h, i) => {
-      const b = document.createElement('button');
-      b.className = 'btn';
-      b.value = String(i);
-      b.textContent = h.name;
-      box.append(b);
-    });
-    dlg.onclose = () => resolve(dlg.returnValue === '' ? null : handles[+dlg.returnValue]);
-    dlg.returnValue = '';
-    dlg.showModal();
-  });
 }
 
 // 読み込んだ基準geojson を消す。自動読み込みも解除する（残すと、開き直したときにまた読み込まれてしまうため）
@@ -171,44 +105,21 @@ async function clearBase() {
   toast('基準geojson をクリアしました');
 }
 
-// ===== 保存 =====
-async function save() {
+// ===== ファイル(GeoJSON)出力 =====
+// OK としたルートすべてを1つの geojson にしてダウンロードする
+function exportGeojson() {
   if (!state.ana) return;
   const routes = state.ana.routes;
   const ok = routes.filter((r) => r.st.status === STATUS.ok);
-  const todo = routes.filter((r) => r.st.status === STATUS.todo).length;
   if (!ok.length) {
-    if (!confirm('OK のルートがまだありません。判断ファイルだけを保存しますか？')) return;
-  } else if (todo && !confirm(`未判断のルートが ${todo} 本あります。\nOK の ${ok.length} 本だけで geojson を保存しますか？（判断ファイルには未判断のまま残ります）`)) {
+    alert('OK のルートがまだありません。出力するルートを OK にしてください');
     return;
   }
-  const out = [];
-  if (ok.length) {
-    out.push([outName(), JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2)]);
-  }
-  out.push([decisionName(), JSON.stringify(decisionToSave(), null, 2)]);
-
-  if (state.dir) {
-    try {
-      if (!(await files.ensureWritable(state.dir))) {
-        alert('フォルダへの書き込みが許可されませんでした。もう一度「保存」を押してください');
-        return;
-      }
-      if (ok.length && !state.savedOnce && (await files.existsInFolder(state.dir, outName()))) {
-        if (!confirm(`フォルダ「${state.dir.name}」の「${outName()}」を上書きします。よろしいですか？`)) return;
-      }
-      for (const [name, text] of out) await files.writeToFolder(state.dir, name, text);
-      toast(`フォルダ「${state.dir.name}」に保存しました: ${out.map(([n]) => n).join('、')}`, 5000);
-    } catch (e) {
-      alert(`保存できませんでした: ${e.message}`);
-      return;
-    }
-  } else {
-    for (const [name, text] of out) files.download(name, text);
-    toast(`ダウンロードしました: ${out.map(([n]) => n).join('、')}`, 5000);
-  }
+  const todo = routes.filter((r) => r.st.status === STATUS.todo).length;
+  const name = outName();
+  files.download(name, JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2));
+  toast(`OK のルート ${ok.length} 本を出力しました: ${name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
   state.dirty = false;
-  state.savedOnce = true;
   renderHeader();
 }
 
@@ -234,7 +145,7 @@ function selectNextTodo(fromStart = false) {
     }
   }
   if (fromStart) selectRoute(list[0].rid);
-  else toast('すべてのルートを判断しました。「保存」を押してください');
+  else toast('すべてのルートを判断しました。「ファイル(GeoJSON)出力」を押してください');
 }
 
 function moveSelection(step) {
@@ -275,9 +186,15 @@ function onPointsClick(cands, lineRid) {
   const s = rd(r.rid);
   let a = r.nos[0], b = r.nos[r.nos.length - 1];
   if (state.mode === 'rangeStart' || state.mode === 'rangeEnd') {
-    if (!cands.length) return;
+    // 区間はGPXをまたがない: 今の区間と同じGPXの点から選ぶ
+    const f = fileOf(a);
+    const same = cands.filter((n) => fileOf(n) === f);
+    if (!same.length) {
+      if (cands.length) toast(`区間の点は、今の区間と同じGPX（${f.name}）から選んでください`);
+      return;
+    }
     const ref = state.mode === 'rangeStart' ? a : b;
-    const no = cands.reduce((m, n) => (Math.abs(n - ref) < Math.abs(m - ref) ? n : m), cands[0]);
+    const no = same.reduce((m, n) => (Math.abs(n - ref) < Math.abs(m - ref) ? n : m), same[0]);
     if (state.mode === 'rangeStart') a = no; else b = no;
     s.range = a <= b ? [a, b] : [b, a];
     setMode('exclude', false);
@@ -307,11 +224,10 @@ function update() {
 
 function renderHeader() {
   $('baseName').textContent = state.baseName || '未選択';
-  $('gpxName').textContent = state.gpxName
-    ? `${state.gpxName}${state.dir ? `（フォルダ「${state.dir.name}」へ保存）` : '（ダウンロードで保存）'}`
-    : '未選択';
-  $('btnSave').disabled = !state.ana;
-  $('btnDecision').disabled = !state.gpx;
+  const names = state.gpx?.files.map((f) => f.name) || [];
+  $('gpxName').textContent = names.length > 1 ? `${names[0]} ほか${names.length - 1}件` : names[0] || '未選択';
+  $('gpxName').title = names.join('\n');
+  $('btnExport').disabled = !state.ana;
   $('btnBaseClear').disabled = !state.base;
   $('dirtyMark').hidden = !state.dirty;
 }
@@ -330,9 +246,9 @@ function startHtml() {
       <h2>はじめに</h2>
       <ol class="steps">
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>一度選べば、次からは自動で読み込みます。</small>')}
-        ${step(!!state.gpx, 2, `${files.canUseFolder ? '「フォルダを開く」で、GPXのあるフォルダを選びます。<br><small>判断ファイルがあれば続きから始め、保存もそのフォルダへ直接行います。</small>' : '「ファイルを選ぶ」で GPX を選びます。'}`)}
+        ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
-        ${step(false, 4, '「保存」で、OK のルートの geojson と、判断ファイル（…-判断.json）を保存します。')}
+        ${step(false, 4, '「ファイル(GeoJSON)出力」で、OK としたルートすべてを geojson でダウンロードします。')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。</p>
     </section>`;
@@ -407,7 +323,7 @@ function routeCardHtml(r) {
   <div class="route-card ${cls} selected" data-rid="${esc(r.rid)}">
     ${head}
     <div class="rc-body">
-      <div class="rc-id muted small">${esc(r.rid)} ／ 歩いた区間 ${esc(r.origin)}${r.rev ? '（逆向きに歩いた）' : ''}</div>
+      <div class="rc-id muted small">${esc(r.rid)} ／ 歩いた区間 ${esc(r.origin)}${r.rev ? '（逆向きに歩いた）' : ''}${fileNote(r.nos[0])}</div>
       <div class="rc-buttons">
         <button type="button" class="btn btn-ok" data-action="ok">OK <kbd>O</kbd></button>
         <button type="button" class="btn btn-ng" data-action="ng">NG <kbd>N</kbd></button>
@@ -483,7 +399,7 @@ function removedHtml(r) {
 }
 
 function unusedHtml(u) {
-  const label = `#${u.a}〜#${u.b}　${esc(u.A)} → ${esc(u.B)}`;
+  const label = `#${u.a}〜#${u.b}　${esc(u.A)} → ${esc(u.B)}${fileNote(u.a)}`;
   if (u.reason !== '既存ルートなし') return `<div class="unused"><span>${label}</span><span class="muted small">${esc(u.reason)}</span></div>`;
   // 当てる候補: どちらかの端点を含む既存ルート
   const cands = [...state.base.routes.keys()].filter((rid) => {
@@ -625,48 +541,26 @@ function onKey(e) {
 }
 
 // ===== ファイル選択・ドロップ =====
+// ファイルを [{ name, text }] で読む
+function readFiles(list) {
+  return Promise.all([...list].map(async (f) => ({ name: f.name, text: await f.text() })));
+}
+
+// ファイル選択で選んだファイルを読む（同じファイルをもう一度選べるよう、選択は空に戻す）
 async function readFileInput(input) {
-  const f = input.files[0];
+  const list = [...input.files];
   input.value = '';
-  return f ? { name: f.name, text: await f.text() } : null;
+  return readFiles(list);
 }
 
 async function onDrop(e) {
   e.preventDefault();
   $('dropOverlay').hidden = true;
-  const items = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file');
-  // フォルダのハンドルは、イベントの中で先に取り出しておく必要がある
-  const fileList = [...e.dataTransfer.files];
-  const handles = await Promise.all(items.map((i) => (i.getAsFileSystemHandle ? i.getAsFileSystemHandle().catch(() => null) : null)));
-  const dir = handles.find((h) => h?.kind === 'directory');
-  if (dir) {
-    if ((await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') return;
-    await openFolder(dir);
-    return;
-  }
-  const pick = (re) => fileList.find((f) => re.test(f.name));
-  const base = pick(/\.geojson$/i);
-  const gpx = pick(/\.gpx$/i);
-  const dec = pick(/-判断\.json$/i) || pick(/\.json$/i);
+  const list = [...e.dataTransfer.files];
+  const base = list.find((f) => /\.geojson$/i.test(f.name));
+  const gpxs = list.filter((f) => /\.gpx$/i.test(f.name));
   if (base) await setBase(await base.text(), base.name);
-  if (gpx) {
-    if (!confirmDiscard()) return;
-    loadGpx(await gpx.text(), gpx.name, null, dec ? await dec.text() : null);
-  } else if (dec && state.gpx) {
-    loadDecisionText(await dec.text());
-  }
-}
-
-function loadDecisionText(text) {
-  try {
-    if (applyDecision(JSON.parse(text))) {
-      state.dirty = true;
-      update();
-      toast('判断ファイルを読み込みました');
-    }
-  } catch (e) {
-    alert(`判断ファイルを読み込めませんでした: ${e.message}`);
-  }
+  if (gpxs.length && confirmDiscard()) loadGpx(await readFiles(gpxs));
 }
 
 // ===== 知らせ =====
@@ -682,17 +576,13 @@ function toast(msg, ms = 3500) {
 // ===== 起動 =====
 async function init() {
   mapView = new MapView($('map'), { onPointsClick });
-  if (!files.canUseFolder) $('btnFolder').hidden = true;
 
   $('btnBase').onclick = () => $('inBase').click();
   $('btnGpx').onclick = () => { if (confirmDiscard()) $('inGpx').click(); };
-  $('btnFolder').onclick = () => openFolder();
-  $('btnDecision').onclick = () => $('inDecision').click();
-  $('btnSave').onclick = save;
+  $('btnExport').onclick = exportGeojson;
   $('btnBaseClear').onclick = clearBase;
-  $('inBase').onchange = async (e) => { const f = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
-  $('inGpx').onchange = async (e) => { const f = await readFileInput(e.target); if (f) loadGpx(f.text, f.name); };
-  $('inDecision').onchange = async (e) => { const f = await readFileInput(e.target); if (f) loadDecisionText(f.text); };
+  $('inBase').onchange = async (e) => { const [f] = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
+  $('inGpx').onchange = async (e) => { const list = await readFileInput(e.target); if (list.length) loadGpx(list); };
 
   const panel = $('panel');
   panel.addEventListener('click', onPanelClick);

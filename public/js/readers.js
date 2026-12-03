@@ -8,8 +8,7 @@ function childText(el, name) {
   return null;
 }
 
-// GPX を読み込む。trkpt を先頭から数えた通し番号（no、1から）を付ける。
-// 戻り値: { pts: [{ no, lat, lon, time: Date|null, name }], P: Map(no → [lat, lon]) }
+// GPX を1つ読み込む。戻り値: [{ lat, lon, time: Date|null, name }]（trkpt の順）
 export function readGpx(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('GPXファイルを読み取れませんでした');
@@ -24,7 +23,6 @@ export function readGpx(text) {
     };
   };
   const pts = [...doc.getElementsByTagNameNS('*', 'trkpt')].map(toPoint);
-  pts.forEach((p, i) => { p.no = i + 1; });
   // wpt の名前は、時刻（なければ位置）が一番近い trkpt に付ける
   const allTimed = pts.length && pts.every((p) => p.time);
   for (const w of [...doc.getElementsByTagNameNS('*', 'wpt')].map(toPoint)) {
@@ -36,8 +34,26 @@ export function readGpx(text) {
     }
     best.name = best.name ? `${best.name} / ${w.name}` : w.name;
   }
+  return pts;
+}
+
+// 読み込んだGPX（[{ name, pts }]）を1つにまとめる。
+// 時刻順（時刻のないGPXがあれば名前順）に並べ、trkpt に先頭から数えた通し番号（no、1から）を付ける。番号はGPXをまたいで続く
+// 戻り値: { pts: [{ no, file, lat, lon, time, name }], P: Map(no → [lat, lon]), files: [{ name, first, last }] }
+//   file は files の添字、first / last はそのGPXの最初と最後の点の番号
+export function joinGpx(list) {
+  const t0 = (g) => g.pts[0].time;
+  const sorted = [...list].sort(list.every(t0)
+    ? (a, b) => t0(a) - t0(b)
+    : (a, b) => a.name.localeCompare(b.name, 'ja'));
+  const pts = [], files = [];
+  sorted.forEach((g, file) => {
+    const first = pts.length + 1;
+    for (const p of g.pts) pts.push({ ...p, no: pts.length + 1, file });
+    files.push({ name: g.name, first, last: pts.length });
+  });
   const P = new Map(pts.map((p) => [p.no, [p.lat, p.lon]]));
-  return { pts, P };
+  return { pts, P, files };
 }
 
 // 基準geojson を読み込む

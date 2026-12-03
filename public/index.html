@@ -37,17 +37,13 @@
       <div class="slot">
         <span class="slot-label">GPX</span>
         <span class="slot-name" id="gpxName">未選択</span>
-        <button type="button" class="btn btn-small btn-primary" id="btnFolder"
-          title="GPXのあるフォルダを開きます。判断ファイルがあれば続きから始め、保存もそのフォルダへ直接行います">フォルダを開く</button>
-        <button type="button" class="btn btn-small" id="btnGpx" title="GPXファイルだけを開きます（保存はダウンロードになります）">ファイルを選ぶ</button>
+        <button type="button" class="btn btn-small" id="btnGpx" title="GPXファイルを読み込みます。複数選ぶと、まとめて1つの geojson にします">読み込む</button>
       </div>
-      <button type="button" class="btn btn-small" id="btnDecision" title="保存しておいた判断ファイル（…-判断.json）を読み込みます">判断ファイルを読み込む</button>
-      <span class="dirty" id="dirtyMark" hidden>未保存</span>
-      <button type="button" class="btn btn-primary" id="btnSave" disabled>保存</button>
+      <span class="dirty" id="dirtyMark" hidden>未出力</span>
+      <button type="button" class="btn btn-primary" id="btnExport" title="OK としたルートすべてを geojson でダウンロードします" disabled>ファイル(GeoJSON)出力</button>
     </div>
     <input type="file" id="inBase" accept=".geojson,.json" hidden>
-    <input type="file" id="inGpx" accept=".gpx" hidden>
-    <input type="file" id="inDecision" accept=".json" hidden>
+    <input type="file" id="inGpx" accept=".gpx" multiple hidden>
   </header>
 
   <div class="main">
@@ -58,15 +54,7 @@
     <aside class="panel" id="panel" aria-label="ルートの判断"></aside>
   </div>
 
-  <dialog id="gpxDialog">
-    <form method="dialog">
-      <h2>開くGPXを選んでください</h2>
-      <div id="gpxChoices" class="choices"></div>
-      <div class="dialog-foot"><button class="btn" value="">やめる</button></div>
-    </form>
-  </dialog>
-
-  <div class="drop-overlay" id="dropOverlay" hidden>ここに GPX・基準geojson・判断ファイル・フォルダをドロップ</div>
+  <div class="drop-overlay" id="dropOverlay" hidden>ここに GPX（複数可）・基準geojson をドロップ</div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -109,8 +109,8 @@ kbd {
   color: var(--todo);
   font-weight: 600;
 }
-#btnSave { margin-left: auto; }
-.dirty:not([hidden]) + #btnSave { margin-left: 0; }
+#btnExport { margin-left: auto; }
+.dirty:not([hidden]) + #btnExport { margin-left: 0; }
 
 /* ===== ボタン ===== */
 .btn {
@@ -331,17 +331,7 @@ details.sec[open] > summary { margin-bottom: 8px; }
 .zoom-level .zoom-slider[hidden] { display: none; }
 .zoom-level .zoom-slider input { width: 180px; margin: 0; accent-color: #2f6b4f; cursor: pointer; }
 
-/* ===== ダイアログ・ドロップ・知らせ ===== */
-dialog {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  min-width: 320px;
-}
-dialog h2 { font-size: 16px; margin: 0 0 10px; }
-.choices { display: flex; flex-direction: column; gap: 6px; }
-.dialog-foot { margin-top: 12px; text-align: right; }
+/* ===== ドロップ・知らせ ===== */
 .drop-overlay {
   position: fixed;
   inset: 0;

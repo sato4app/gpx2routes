@@ -15,7 +15,7 @@ export const GLOBAL_LABELS = {
   trimM: ['端点から捨てる距離', '端点（既存ポイント）からこの距離以内の点は捨てる'],
   dupM: ['立ち止まりの間隔', '直前の点からこの距離以内の点は立ち止まりとして捨てる'],
   snapM: ['既存にないIDを読み替える距離', '既存にないIDの印は、この距離以内の既存ポイントに読み替える'],
-  endM: ['軌跡の最初と最後を端点とみなす距離', '軌跡の最初・最後に印がなくても、この距離以内に既存ポイントがあれば端点とみなす'],
+  endM: ['軌跡の最初と最後を端点とみなす距離', '各GPXの軌跡の最初・最後に印がなくても、この距離以内に既存ポイントがあれば端点とみなす'],
 };
 export const WARN = { gap: 40, dev: 50, mark: 50 };
 export const STATUS = { todo: '未判断', ok: 'OK', ng: 'NG' };
@@ -124,25 +124,32 @@ export function analyze(base, gpx, dec) {
     }
     marks.push(m);
   }
-  // 軌跡の最初・最後に印がなければ、近くの既存ポイントを端点とみなす
-  for (const [p, where] of [[pts[0], '最初'], [pts[pts.length - 1], '最後']]) {
-    const [near] = nearestIds(P.get(p.no), gps, 1);
-    const edge = where === '最初' ? idMarks[0] : idMarks[idMarks.length - 1];
-    if (near.d <= g.endM && (!edge || edge.id !== near.id)) {
-      const vm = { no: p.no, id: near.id };
-      if (where === '最初') idMarks.unshift(vm); else idMarks.push(vm);
-      marks.push({ no: p.no, name: `（軌跡の${where}）`, time: p.time, id: near.id, d: near.d, note: `${near.id} とみなす`, virtual: true });
+  // 区切りの印はGPXごとに並べる（GPXをまたいでつながる区間は作らない）。
+  // 各GPXの軌跡の最初・最後に印がなければ、近くの既存ポイントを端点とみなす
+  const legs = [];
+  for (const f of gpx.files) {
+    const fm = idMarks.filter((m) => m.no >= f.first && m.no <= f.last);
+    for (const [no, where] of [[f.first, '最初'], [f.last, '最後']]) {
+      const [near] = nearestIds(P.get(no), gps, 1);
+      const edge = where === '最初' ? fm[0] : fm[fm.length - 1];
+      if (near.d <= g.endM && (!edge || edge.id !== near.id)) {
+        const vm = { no, id: near.id };
+        if (where === '最初') fm.unshift(vm); else fm.push(vm);
+        marks.push({ no, name: `（軌跡の${where}）`, time: pts[no - 1].time, id: near.id, d: near.d, note: `${near.id} とみなす`, virtual: true });
+      }
+    }
+    for (let i = 0; i + 1 < fm.length; i++) {
+      legs.push({ a: fm[i].no, b: fm[i + 1].no, A: fm[i].id, B: fm[i + 1].id });
     }
   }
   marks.sort((a, b) => a.no - b.no);
 
   // ---- 区間（自動） ----
+  // 同じルートを何度も歩いたとき（複数のGPXを含む）は、先に歩いた方を使う
   const auto = new Map();   // ルートID → { nos, rev, origin }
   const unused = [];
-  for (let i = 0; i + 1 < idMarks.length; i++) {
-    const { no: a, id: A } = idMarks[i];
-    const { no: b, id: B } = idMarks[i + 1];
-    const leg = { a, b, A, B };
+  for (const leg of legs) {
+    const { a, b, A, B } = leg;
     if (A === B) { unused.push({ ...leg, reason: '同じ点に戻っただけ' }); continue; }
     let rid = byPair.get(`${A}|${B}`), rev = false;
     if (!rid && byPair.has(`${B}|${A}`)) { rid = byPair.get(`${B}|${A}`); rev = true; }

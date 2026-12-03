@@ -83,8 +83,10 @@ export class MapView {
     Object.values(this.g).forEach((g) => g.clearLayers());
     this.pts = gpx?.pts || null;
     if (!gpx) return;
-    const { pts, P } = gpx;
-    L.polyline(pts.map((p) => [p.lat, p.lon]), { color: COLORS.track, weight: 2, opacity: 0.7, interactive: false, renderer: this.r.routes })
+    const { pts, P, files } = gpx;
+    // 軌跡はGPXごとに分けて描く（GPXの間を線でつながない）
+    const tracks = files.map((f) => pts.slice(f.first - 1, f.last).map((p) => [p.lat, p.lon]));
+    L.polyline(tracks, { color: COLORS.track, weight: 2, opacity: 0.7, interactive: false, renderer: this.r.routes })
       .addTo(this.g.track);
 
     const sel = ana?.routes.find((r) => r.rid === selected) || null;

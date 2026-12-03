@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 読み込んだファイルを外部へ送らない: 通信(fetch・XHR など)はこのサイトの中だけに限る -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+  <title>GPX2Routes</title>
+  <meta name="description" content="歩いたGPXの軌跡から、既存のgeojsonのルートを置き換えるgeojsonを、地図を見ながら作ります。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6b4f'/%3E%3Cpath d='M5 24c5-1 4-8 9-9s5 5 9-1 4-6 4-6' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <!-- Leaflet: 地理院地図の表示(バージョン固定・改ざん検知付き) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
+    crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
+    crossorigin="anonymous" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" />
+        <path d="M5 24c5-1 4-8 9-9s5 5 9-1 4-6 4-6" />
+      </svg>
+      GPX2Routes
+    </h1>
+    <div class="slots">
+      <div class="slot">
+        <span class="slot-label">基準geojson</span>
+        <span class="slot-name" id="baseName">未選択</span>
+        <button type="button" class="btn btn-small" id="btnBase">選ぶ</button>
+      </div>
+      <div class="slot">
+        <span class="slot-label">GPX</span>
+        <span class="slot-name" id="gpxName">未選択</span>
+        <button type="button" class="btn btn-small btn-primary" id="btnFolder"
+          title="GPXのあるフォルダを開きます。判断ファイルがあれば続きから始め、保存もそのフォルダへ直接行います">フォルダを開く</button>
+        <button type="button" class="btn btn-small" id="btnGpx" title="GPXファイルだけを開きます（保存はダウンロードになります）">ファイルを選ぶ</button>
+      </div>
+      <button type="button" class="btn btn-small" id="btnDecision" title="保存しておいた判断ファイル（…-判断.json）を読み込みます">判断ファイルを読み込む</button>
+      <span class="dirty" id="dirtyMark" hidden>未保存</span>
+      <button type="button" class="btn btn-primary" id="btnSave" disabled>保存</button>
+    </div>
+    <input type="file" id="inBase" accept=".geojson,.json" hidden>
+    <input type="file" id="inGpx" accept=".gpx" hidden>
+    <input type="file" id="inDecision" accept=".json" hidden>
+  </header>
+
+  <div class="main">
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="pick-banner" id="pickBanner" hidden></div>
+    </div>
+    <aside class="panel" id="panel" aria-label="ルートの判断"></aside>
+  </div>
+
+  <dialog id="gpxDialog">
+    <form method="dialog">
+      <h2>開くGPXを選んでください</h2>
+      <div id="gpxChoices" class="choices"></div>
+      <div class="dialog-foot"><button class="btn" value="">やめる</button></div>
+    </form>
+  </dialog>
+
+  <div class="drop-overlay" id="dropOverlay" hidden>ここに GPX・基準geojson・判断ファイル・フォルダをドロップ</div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

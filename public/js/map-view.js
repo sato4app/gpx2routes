@@ -163,6 +163,11 @@ export class MapView {
     if (r) this.map.fitBounds(L.latLngBounds([...r.newLine, ...r.oldLine]), { padding: [40, 40], maxZoom: 18, animate: false });
   }
 
+  // 地図を最初の位置・ズームに戻す
+  resetView() {
+    this.map.setView(CENTER, ZOOM_RANGE[0], { animate: false });
+  }
+
   invalidate() {
     this.map.invalidateSize();
   }

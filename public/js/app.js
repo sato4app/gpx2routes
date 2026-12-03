@@ -9,16 +9,21 @@ import * as files from './files.js';
 
 const $ = (id) => document.getElementById(id);
 
-const state = {
-  base: null, baseName: '',
-  gpx: null,          // 読み込んだGPX（複数のときはまとめたもの。readers.js の joinGpx）
-  dec: null,          // 判断
-  ana: null,          // 解析結果
-  selected: null,     // 選んでいるルートID
-  mode: 'exclude',    // 地図の点をクリックしたとき: exclude（除外の切替） / rangeStart / rangeEnd
-  dirty: false,
-  open: { warns: true, marks: false, unused: true, global: false },
-};
+// 最初の状態（「クリア」でもここに戻す）
+function initialState() {
+  return {
+    base: null, baseName: '',
+    gpx: null,          // 読み込んだGPX（複数のときはまとめたもの。readers.js の joinGpx）
+    dec: null,          // 判断
+    ana: null,          // 解析結果
+    selected: null,     // 選んでいるルートID
+    mode: 'exclude',    // 地図の点をクリックしたとき: exclude（除外の切替） / rangeStart / rangeEnd
+    dirty: false,
+    open: { warns: true, marks: false, unused: true, global: false },
+  };
+}
+
+const state = initialState();
 
 let mapView;
 
@@ -50,13 +55,13 @@ const fileOf = (no) => state.gpx.files[state.gpx.pts[no - 1].file];
 const fileNote = (no) => (state.gpx.files.length > 1 ? `（${esc(fileOf(no).name)}）` : '');
 
 // ===== 読み込み =====
-async function setBase(text, name, remember = true) {
+// 基準geojson はブラウザに覚えておかず、画面を開くたびにファイルを選んで読み込む
+function setBase(text, name) {
   try {
     state.base = readBase(text);
     state.baseName = name;
-    if (remember) await files.saveSetting('base', { name, text });
     update();
-    if (remember) toast(`基準geojson「${name}」を読み込みました（次からは自動で読み込みます）`);
+    toast(`基準geojson「${name}」を読み込みました`);
   } catch (e) {
     alert(`基準geojsonを読み込めませんでした: ${e.message}`);
   }
@@ -93,16 +98,15 @@ function loadGpx(list) {
   selectNextTodo(true);
 }
 
-// 読み込んだ基準geojson を消す。自動読み込みも解除する（残すと、開き直したときにまた読み込まれてしまうため）
-// GPX と判断はそのまま残すので、別の基準geojson を読み込めば判断の続きができる
-async function clearBase() {
-  if (!confirm(`基準geojson「${state.baseName}」をクリアしますか？\n次からの自動読み込みも解除されます。`)) return;
-  state.base = null;
-  state.baseName = '';
+// 全データを消して最初の状態に戻す（基準geojson・GPX・判断・地図の位置）
+function clearAll() {
+  const lost = state.dirty ? '\n出力していない判断も消えます。' : '';
+  if (!confirm(`読み込んだ基準geojson・GPX と判断をすべてクリアして、最初の状態に戻しますか？${lost}`)) return;
+  Object.assign(state, initialState());
   setMode('exclude', false);
-  await files.removeSetting('base');
   update();
-  toast('基準geojson をクリアしました');
+  mapView.resetView();
+  toast('すべてのデータをクリアしました');
 }
 
 // ===== ファイル(GeoJSON)出力 =====
@@ -235,7 +239,7 @@ function renderHeader() {
   $('gpxName').textContent = names.length > 1 ? `${names[0]} ほか${names.length - 1}件` : names[0] || '未選択';
   $('gpxName').title = names.join('\n');
   $('btnExport').disabled = !state.ana;
-  $('btnBaseClear').disabled = !state.base;
+  $('btnClear').disabled = !state.base && !state.gpx;
   $('dirtyMark').hidden = !state.dirty;
 }
 
@@ -252,12 +256,12 @@ function startHtml() {
     <section class="sec">
       <h2>はじめに</h2>
       <ol class="steps">
-        ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>一度選べば、次からは自動で読み込みます。</small>')}
+        ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>画面を開くたびに選びます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
         ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。')}
       </ol>
-      <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。</p>
+      <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。上の「クリア」で、読み込んだファイルと判断をすべて消して最初からやり直せます。</p>
     </section>`;
 }
 
@@ -586,7 +590,7 @@ async function onDrop(e) {
   const list = [...e.dataTransfer.files];
   const base = list.find((f) => /\.geojson$/i.test(f.name));
   const gpxs = list.filter((f) => /\.gpx$/i.test(f.name));
-  if (base) await setBase(await base.text(), base.name);
+  if (base) setBase(await base.text(), base.name);
   if (gpxs.length && confirmDiscard()) loadGpx(await readFiles(gpxs));
 }
 
@@ -601,13 +605,13 @@ function toast(msg, ms = 3500) {
 }
 
 // ===== 起動 =====
-async function init() {
+function init() {
   mapView = new MapView($('map'), { onPointsClick });
 
   $('btnBase').onclick = () => $('inBase').click();
   $('btnGpx').onclick = () => { if (confirmDiscard()) $('inGpx').click(); };
   $('btnExport').onclick = exportGeojson;
-  $('btnBaseClear').onclick = clearBase;
+  $('btnClear').onclick = clearAll;
   $('inBase').onchange = async (e) => { const [f] = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
   $('inGpx').onchange = async (e) => { const list = await readFileInput(e.target); if (list.length) loadGpx(list); };
 
@@ -626,8 +630,7 @@ async function init() {
   window.addEventListener('beforeunload', (e) => { if (state.dirty) e.preventDefault(); });
   window.addEventListener('resize', () => mapView.invalidate());
 
-  const cached = await files.loadSetting('base');
-  if (cached?.text) await setBase(cached.text, cached.name, false);
+  files.forgetOldSettings();
   update();
 }
 

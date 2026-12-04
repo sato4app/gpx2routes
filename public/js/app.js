@@ -10,21 +10,16 @@ import * as files from './files.js';
 
 const $ = (id) => document.getElementById(id);
 
-// 最初の状態（「クリア」でもここに戻す）
-function initialState() {
-  return {
-    base: null, baseName: '',
-    gpx: null,          // 読み込んだGPX（複数のときはまとめたもの。readers.js の joinGpx）
-    dec: null,          // 判断
-    ana: null,          // 解析結果
-    selected: null,     // 選んでいるルートID
-    mode: 'exclude',    // 地図の点をクリックしたとき: exclude（除外の切替） / rangeStart / rangeEnd
-    dirty: false,
-    open: { warns: true, marks: false, unused: true, global: false },
-  };
-}
-
-const state = initialState();
+const state = {
+  base: null, baseName: '',
+  gpx: null,          // 読み込んだGPX（複数のときはまとめたもの。readers.js の joinGpx）
+  dec: null,          // 判断
+  ana: null,          // 解析結果
+  selected: null,     // 選んでいるルートID
+  mode: 'exclude',    // 地図の点をクリックしたとき: exclude（除外の切替） / rangeStart / rangeEnd
+  dirty: false,
+  open: { warns: true, marks: false, unused: true, global: false },
+};
 
 let mapView;
 
@@ -137,15 +132,27 @@ function loadGpx(list) {
   selectNextTodo(true);
 }
 
-// 全データを消して最初の状態に戻す（基準geojson・GPX・判断・地図の位置）
-function clearAll() {
+// 基準geojson をクリアする。GPX と判断は残すので、基準geojson を読み込み直せば同じ判断で続けられる
+function clearBase() {
+  state.base = null;
+  state.baseName = '';
+  setMode('exclude', false);
+  update();
+  toast('基準geojson をクリアしました（GPX と判断は残っています）');
+}
+
+// GPX と判断をクリアし、地図を最初の位置に戻す。基準geojson は残す
+function clearGpx() {
   const lost = state.dirty ? '\n出力していない判断も消えます。' : '';
-  if (!confirm(`読み込んだ基準geojson・GPX と判断をすべてクリアして、最初の状態に戻しますか？${lost}`)) return;
-  Object.assign(state, initialState());
+  if (!confirm(`読み込んだGPX と判断をクリアしますか？${lost}`)) return;
+  state.gpx = null;
+  state.dec = null;
+  state.selected = null;
+  state.dirty = false;
   setMode('exclude', false);
   update();
   mapView.resetView();
-  toast('すべてのデータをクリアしました');
+  toast('GPX と判断をクリアしました');
 }
 
 // ===== ファイル(GeoJSON)出力 =====
@@ -295,7 +302,8 @@ function renderHeader() {
   $('gpxName').title = names.join('\n');
   $('btnExport').disabled = !state.ana;
   $('btnDecision').disabled = !state.ana;
-  $('btnClear').disabled = !state.base && !state.gpx;
+  $('btnBaseClear').disabled = !state.base;
+  $('btnGpxClear').disabled = !state.gpx;
   $('dirtyMark').hidden = !state.dirty;
 }
 
@@ -317,7 +325,7 @@ function startHtml() {
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
         ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
       </ol>
-      <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。上の「クリア」で、読み込んだファイルと判断をすべて消して最初からやり直せます。</p>
+      <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。基準geojson・GPX それぞれの「クリア」で、読み込んだファイルを消せます（GPX のクリアでは判断も消えます）。</p>
     </section>`;
 }
 
@@ -668,7 +676,8 @@ function init() {
   $('btnGpx').onclick = () => { if (confirmDiscard()) $('inGpx').click(); };
   $('btnExport').onclick = exportGeojson;
   $('btnDecision').onclick = exportDecision;
-  $('btnClear').onclick = clearAll;
+  $('btnBaseClear').onclick = clearBase;
+  $('btnGpxClear').onclick = clearGpx;
   $('inBase').onchange = async (e) => { const [f] = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
   $('inGpx').onchange = async (e) => { const list = await readFileInput(e.target); if (list.length) loadGpx(list); };
 

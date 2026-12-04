@@ -32,13 +32,14 @@
         <span class="slot-label">基準geojson</span>
         <span class="slot-name" id="baseName">未選択</span>
         <button type="button" class="btn btn-small" id="btnBase" title="基準geojson を読み込みます">読み込む</button>
+        <button type="button" class="btn btn-small" id="btnBaseClear" title="読み込んだ基準geojson を消します。GPX と判断は残ります" disabled>クリア</button>
       </div>
       <div class="slot">
         <span class="slot-label">GPX</span>
         <span class="slot-name" id="gpxName">未選択</span>
         <button type="button" class="btn btn-small" id="btnGpx" title="GPXファイルを読み込みます。複数選ぶと、まとめて1つの geojson にします">読み込む</button>
+        <button type="button" class="btn btn-small" id="btnGpxClear" title="読み込んだGPX と判断を消し、地図を最初の位置に戻します。基準geojson は残ります" disabled>クリア</button>
       </div>
-      <button type="button" class="btn btn-small" id="btnClear" title="読み込んだ基準geojson・GPX と判断をすべて消し、最初の状態に戻します" disabled>クリア</button>
       <button type="button" class="btn" id="btnDecision" title="OK / NG・未判断と調整の内容を、判断ファイル（JSON）に出力します。保存先のフォルダとファイル名を選びます" disabled>判断ファイル出力</button>
       <span class="dirty" id="dirtyMark" hidden>未出力</span>
       <button type="button" class="btn btn-primary" id="btnExport" title="保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します" disabled>ファイル(GeoJSON)出力</button>

@@ -22,6 +22,9 @@ const state = {
   open: { warns: true, marks: false, unused: true, global: false },
 };
 
+// NGの理由の候補（欄には候補にない理由を書くこともできる）
+const NG_REASONS = ['変更不要', '要再測定', '他で設定済み'];
+
 let mapView;
 
 // ===== 判断 =====
@@ -233,8 +236,15 @@ function selectNextTodo(fromStart = false) {
       return;
     }
   }
-  if (fromStart) selectRoute(list[0].rid);
-  else toast('すべてのルートを判断しました。「ファイル(GeoJSON)出力」を押してください');
+  if (fromStart) {
+    selectRoute(list[0].rid);
+    return;
+  }
+  // すべて判断し終えたら、最後に判断したルートのカードも閉じる
+  state.selected = null;
+  setMode('exclude', false);
+  update();
+  toast('すべてのルートを判断しました。「ファイル(GeoJSON)出力」を押してください');
 }
 
 function moveSelection(step) {
@@ -245,7 +255,7 @@ function moveSelection(step) {
   selectRoute(next.rid);
 }
 
-// OK なら次の未判断のルートへ進む。NG は理由を書けるよう、このルートにとどまって理由の欄へ移る（Enter で次へ）
+// OK なら次の未判断のルートへ進む。NG は理由を選ぶか書けるよう、このルートにとどまって理由の欄へ移る（Enter で次へ）
 function setStatus(rid, status) {
   rd(rid).status = status;
   state.dirty = true;
@@ -254,11 +264,54 @@ function setStatus(rid, status) {
   else if (status === STATUS.ok) selectNextTodo();
 }
 
-function focusNgReason() {
+// ===== NGの理由の欄（候補から選ぶか書く） =====
+function reasonCombo() {
   const input = document.querySelector('.route-card.selected [data-field="ngReason"]');
-  if (!input) return;
-  input.focus();
-  input.setSelectionRange(input.value.length, input.value.length);
+  return input && { input, list: input.parentElement.querySelector('.combo-list') };
+}
+
+// NG にしたら理由の欄へ移り、候補を出す
+function focusNgReason() {
+  const c = reasonCombo();
+  if (!c) return;
+  c.input.focus();
+  c.input.setSelectionRange(c.input.value.length, c.input.value.length);
+  showReasonList(true);
+}
+
+// 候補の一覧を出す／閉じる。今の理由と同じ候補には印を付ける
+function showReasonList(show) {
+  const c = reasonCombo();
+  if (!c) return;
+  c.list.hidden = !show;
+  c.input.setAttribute('aria-expanded', String(show));
+  for (const li of c.list.children) {
+    li.classList.remove('active');
+    li.setAttribute('aria-selected', String(li.dataset.value === c.input.value));
+  }
+}
+
+function setNgReason(value) {
+  rd(state.selected).ngReason = value;
+  state.dirty = true;
+  renderHeader();
+}
+
+// 候補を欄に入れる（次へは進まない。Enter かボタンで進む）
+function pickReason(value) {
+  const c = reasonCombo();
+  if (!c) return;
+  c.input.value = value;
+  setNgReason(value);
+  showReasonList(false);
+  c.input.focus();
+}
+
+// 理由を決めて、次の未判断のルートへ進む
+function reasonNext() {
+  showReasonList(false);
+  document.activeElement?.blur();
+  selectNextTodo();
 }
 
 function setMode(mode, rerender = true) {
@@ -347,7 +400,7 @@ function startHtml() {
       <ol class="steps">
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>画面を開くたびに選びます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
-        ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します（NG は理由も書けます）。必要なら区間・除外する点・つなぎ方を調整します。')}
+        ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します（NG は理由も選ぶか書けます）。必要なら区間・除外する点・つなぎ方を調整します。')}
         ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートと新規ルート（New）すべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。基準geojson・GPX それぞれの「クリア」で、読み込んだファイルを消せます（GPX のクリアでは判断も消えます）。</p>
@@ -369,7 +422,7 @@ function panelHtml() {
         <span class="muted">／ ${routes.length} 本</span>
       </div>
       <div class="bar"><i class="ok" style="width:${pct(nOk)}%"></i><i class="new" style="width:${pct(nNew)}%"></i><i class="ng" style="width:${pct(nNg)}%"></i></div>
-      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG（理由を書いて <kbd>Enter</kbd> で次へ） ／ <kbd>U</kbd> 未判断（新規ルートは New）に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
+      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG（理由を選ぶか書いて <kbd>Enter</kbd> で次へ） ／ <kbd>U</kbd> 未判断（新規ルートは New）に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
     </section>
     ${warns.length ? `
     <details class="sec" data-open="warns" ${state.open.warns ? 'open' : ''}>
@@ -450,8 +503,16 @@ function routeCardHtml(r) {
       ${ng ? `
       <div class="row ng-reason">
         <span class="row-label">NGの理由</span>
-        <input type="text" data-field="ngReason" value="${esc(reason)}" maxlength="200" placeholder="例: 通行止めで歩けなかった">
-        <div class="muted small full">書いたら Enter で次の未判断のルートへ進みます（空のままでもかまいません）。</div>
+        <div class="combo">
+          <input type="text" data-field="ngReason" value="${esc(reason)}" maxlength="200" placeholder="候補から選ぶか書く" autocomplete="off"
+            role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="ngReasonList">
+          <button type="button" class="combo-toggle" data-action="reason-list" tabindex="-1" aria-label="NGの理由の候補">▾</button>
+          <ul class="combo-list" id="ngReasonList" role="listbox" hidden>
+            ${NG_REASONS.map((v) => `<li role="option" data-action="reason-pick" data-value="${esc(v)}">${esc(v)}</li>`).join('')}
+          </ul>
+        </div>
+        <button type="button" class="btn btn-small" data-action="reason-next">Enter</button>
+        <div class="muted small full">候補から選ぶか書いて、<kbd>Enter</kbd>（キーかボタン）で次の未判断のルートへ進みます（空のままでもかまいません）。</div>
       </div>` : ''}
       <div data-live="stat">${statHtml(r)}</div>
       <div data-live="warns">${warnsHtml(r)}</div>
@@ -637,6 +698,15 @@ function onPanelClick(e) {
       toast(`${start} → ${end} を新規ルート（${id}）にしました`);
       break;
     }
+    case 'reason-list': {
+      const c = reasonCombo();
+      if (!c) break;
+      showReasonList(c.list.hidden);
+      c.input.focus();
+      break;
+    }
+    case 'reason-pick': pickReason(el.dataset.value); break;
+    case 'reason-next': reasonNext(); break;
     case 'new-remove':
       if (confirm(`新規ルート ${rid} をやめますか？\nこの区間は「使わなかった区間」に戻ります。`)) {
         delete state.dec.routes[rid];
@@ -650,11 +720,10 @@ function onPanelClick(e) {
 
 function onPanelInput(e) {
   const t = e.target;
-  // NGの理由は打つたびに覚えておく（パネルは作り直さない）
+  // NGの理由は打つたびに覚えておく（パネルは作り直さない）。書き始めたら候補は閉じる
   if (t.dataset.field === 'ngReason') {
-    rd(state.selected).ngReason = t.value;
-    state.dirty = true;
-    renderHeader();
+    setNgReason(t.value);
+    showReasonList(false);
     return;
   }
   if (t.dataset.field === 'loopM' && e.type === 'input') {
@@ -700,12 +769,43 @@ function onPanelToggle(e) {
   if (key) state.open[key] = e.target.open;
 }
 
-// NGの理由の欄で Enter を押したら、次の未判断のルートへ進む（日本語入力の変換を確定する Enter は除く）
+// NGの理由の欄のキー（日本語入力の変換中のキーは除く）
+//   ↓↑: 候補を出して選ぶ ／ Enter: 候補を選んでいればそれを欄に入れ、でなければ次の未判断のルートへ進む ／ Esc: 候補を閉じる
 function onPanelKey(e) {
-  if (e.target.dataset?.field !== 'ngReason' || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
-  e.preventDefault();
-  e.target.blur();
-  selectNextTodo();
+  if (e.target.dataset?.field !== 'ngReason' || e.isComposing || e.keyCode === 229) return;
+  const list = e.target.parentElement.querySelector('.combo-list');
+  const items = [...list.children];
+  const cur = items.findIndex((li) => li.classList.contains('active'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const down = e.key === 'ArrowDown';
+    let next;
+    if (list.hidden) {
+      // 閉じていれば開いて、今の理由と同じ候補（なければ端の候補）から始める
+      showReasonList(true);
+      next = items.findIndex((li) => li.dataset.value === e.target.value);
+      if (next < 0) next = down ? 0 : items.length - 1;
+    } else {
+      next = cur < 0 ? (down ? 0 : items.length - 1) : (cur + (down ? 1 : -1) + items.length) % items.length;
+    }
+    items.forEach((li, i) => li.classList.toggle('active', i === next));
+  } else if (e.key === 'Escape') {
+    if (!list.hidden) { e.preventDefault(); showReasonList(false); }
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!list.hidden && cur >= 0) pickReason(items[cur].dataset.value);
+    else reasonNext();
+  }
+}
+
+// 候補の一覧・▾ を押しても理由の欄からフォーカスを外さない（外れると一覧が閉じ、押した候補が届かない）
+function onPanelMouseDown(e) {
+  if (e.target.closest('.combo-list, .combo-toggle')) e.preventDefault();
+}
+
+// 理由の欄から離れたら候補を閉じる
+function onPanelFocusOut(e) {
+  if (e.target.dataset?.field === 'ngReason') showReasonList(false);
 }
 
 function onKey(e) {
@@ -776,6 +876,8 @@ function init() {
   panel.addEventListener('input', onPanelInput);
   panel.addEventListener('change', onPanelChange);
   panel.addEventListener('keydown', onPanelKey);
+  panel.addEventListener('mousedown', onPanelMouseDown);
+  panel.addEventListener('focusout', onPanelFocusOut);
   panel.addEventListener('toggle', onPanelToggle, true);
   document.addEventListener('keydown', onKey);
 

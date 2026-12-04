@@ -1,9 +1,10 @@
 // GPX2Routes: 画面全体の制御
-// 流れ: 基準geojson と GPX を読み込む → ルートごとに地図を見て OK / NG・調整 → ファイル(GeoJSON)出力（OK のルート）
+// 流れ: 基準geojson と GPX を読み込む → ルートごとに地図を見て OK / NG・調整 → ファイル(GeoJSON)出力（OK・New のルート）
+//       既存ルートのない区間は「新規ルートとする」で New のルートにできる
 //       判断の内容は、必要なら「判断ファイル出力」で記録として書き出す
 import { readGpx, joinGpx, readBase } from './readers.js';
 import {
-  analyze, DEFAULT_GLOBAL, GLOBAL_LABELS, STATUS, JOIN, nearestIds, timeStr, fmtNos, isIdLike,
+  analyze, DEFAULT_GLOBAL, GLOBAL_LABELS, STATUS, JOIN, nearestIds, timeStr, fmtNos, isIdLike, newRouteId,
 } from './analyzer.js';
 import { MapView, escapeHtml as esc } from './map-view.js';
 import * as files from './files.js';
@@ -32,6 +33,13 @@ function rd(rid) {
   state.dec.routes[rid] ??= {};
   return state.dec.routes[rid];
 }
+
+// 新規ルート（「使わなかった区間」から作ったルート）か
+const isNewRoute = (rid) => !!state.dec.routes[rid]?.newRoute;
+// 判断を戻すときの状態: 新規ルートは New、ほかは未判断
+const baseStatus = (rid) => (isNewRoute(rid) ? STATUS.new : STATUS.todo);
+// geojson に出力するルート: OK と New
+const isOutput = (r) => r.st.status === STATUS.ok || r.st.status === STATUS.new;
 
 function changed() {
   state.dirty = true;
@@ -161,17 +169,19 @@ function clearGpx() {
 }
 
 // ===== ファイル(GeoJSON)出力 =====
-// OK としたルートすべてを1つの geojson にして、選んだフォルダ・ファイル名で書き出す
+// OK と New のルートすべてを1つの geojson にして、選んだフォルダ・ファイル名で書き出す
 async function exportGeojson() {
   if (!state.ana) return;
   const routes = state.ana.routes;
-  const ok = routes.filter((r) => r.st.status === STATUS.ok);
-  if (!ok.length) {
-    alert('OK のルートがまだありません。出力するルートを OK にしてください');
+  const outRoutes = routes.filter(isOutput);
+  if (!outRoutes.length) {
+    alert('OK・New のルートがまだありません。出力するルートを OK にしてください');
     return;
   }
+  const nOk = outRoutes.filter((r) => r.st.status === STATUS.ok).length;
+  const nNew = outRoutes.length - nOk;
   const todo = routes.filter((r) => r.st.status === STATUS.todo).length;
-  const text = JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2);
+  const text = JSON.stringify({ type: 'FeatureCollection', features: outRoutes.map((r) => r.feature) }, null, 2);
   let out;
   try {
     out = await files.saveFile(`${outStem()}.geojson`, text, files.KIND.geojson);
@@ -180,7 +190,8 @@ async function exportGeojson() {
     return;
   }
   if (!out) return;   // 保存先を選ぶ画面でキャンセルした
-  toast(`OK のルート ${ok.length} 本を${out.downloaded ? 'ダウンロード' : '出力'}しました: ${out.name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
+  const what = [nOk && `OK のルート ${nOk} 本`, nNew && `New のルート ${nNew} 本`].filter(Boolean).join('・');
+  toast(`${what}を${out.downloaded ? 'ダウンロード' : '出力'}しました: ${out.name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
   state.dirty = false;
   renderHeader();
 }
@@ -337,7 +348,7 @@ function startHtml() {
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>画面を開くたびに選びます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します（NG は理由も書けます）。必要なら区間・除外する点・つなぎ方を調整します。')}
-        ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
+        ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートと新規ルート（New）すべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。基準geojson・GPX それぞれの「クリア」で、読み込んだファイルを消せます（GPX のクリアでは判断も消えます）。</p>
     </section>`;
@@ -346,17 +357,19 @@ function startHtml() {
 function panelHtml() {
   const { routes, warns, marks, unused } = state.ana;
   const cnt = (s) => routes.filter((r) => r.st.status === s).length;
-  const [nOk, nNg, nTodo] = [cnt(STATUS.ok), cnt(STATUS.ng), cnt(STATUS.todo)];
+  const [nOk, nNg, nNew, nTodo] = [cnt(STATUS.ok), cnt(STATUS.ng), cnt(STATUS.new), cnt(STATUS.todo)];
+  const pct = (n) => (n / routes.length) * 100 || 0;
   return `
     <section class="sec progress">
       <div class="counts">
         <span class="badge ok">OK ${nOk}</span>
         <span class="badge ng">NG ${nNg}</span>
+        ${nNew ? `<span class="badge new">New ${nNew}</span>` : ''}
         <span class="badge todo">未判断 ${nTodo}</span>
         <span class="muted">／ ${routes.length} 本</span>
       </div>
-      <div class="bar"><i class="ok" style="width:${(nOk / routes.length) * 100 || 0}%"></i><i class="ng" style="width:${(nNg / routes.length) * 100 || 0}%"></i></div>
-      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG（理由を書いて <kbd>Enter</kbd> で次へ） ／ <kbd>U</kbd> 未判断に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
+      <div class="bar"><i class="ok" style="width:${pct(nOk)}%"></i><i class="new" style="width:${pct(nNew)}%"></i><i class="ng" style="width:${pct(nNg)}%"></i></div>
+      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG（理由を書いて <kbd>Enter</kbd> で次へ） ／ <kbd>U</kbd> 未判断（新規ルートは New）に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
     </section>
     ${warns.length ? `
     <details class="sec" data-open="warns" ${state.open.warns ? 'open' : ''}>
@@ -389,7 +402,7 @@ function panelHtml() {
     </details>`;
 }
 
-const STATUS_CLASS = { [STATUS.ok]: 'ok', [STATUS.ng]: 'ng', [STATUS.todo]: 'todo' };
+const STATUS_CLASS = { [STATUS.ok]: 'ok', [STATUS.ng]: 'ng', [STATUS.todo]: 'todo', [STATUS.new]: 'new' };
 
 function routeCardHtml(r) {
   const sel = r.rid === state.selected;
@@ -408,19 +421,31 @@ function routeCardHtml(r) {
   if (!sel) return `<div class="route-card ${cls}" data-rid="${esc(r.rid)}">${head}</div>`;
   const s = state.dec.routes[r.rid] || {};
   const g = state.ana.global;
+  const base = baseStatus(r.rid);
   const joinSel = (field, val) => `
     <select data-field="${field}">
       ${[JOIN.line, JOIN.old].map((v) => `<option ${v === val ? 'selected' : ''}>${v}</option>`).join('')}
     </select>`;
+  // 新規ルートには既存ルートの線がないので、つなぎ方は選ばせない
+  const joinRow = r.isNew ? `
+        <div class="row">
+          <span class="row-label">つなぎ方</span>
+          <span class="muted small">新規ルートは、端点まで直線でつなぎます（既存ルートの線がないため）。</span>
+        </div>` : `
+        <div class="row">
+          <span class="row-label">${esc(r.sId)}側</span>${joinSel('joinStart', r.st.joinStart)}
+          <span class="row-label">${esc(r.eId)}側</span>${joinSel('joinEnd', r.st.joinEnd)}
+          <div class="muted small full">端点までを直線でつなぐか、既存ルートの線を足してつなぐかを選びます。</div>
+        </div>`;
   return `
   <div class="route-card ${cls} selected" data-rid="${esc(r.rid)}">
     ${head}
     <div class="rc-body">
-      <div class="rc-id muted small">${esc(r.rid)} ／ 歩いた区間 ${esc(r.origin)}${r.rev ? '（逆向きに歩いた）' : ''}${fileNote(r.nos[0])}</div>
+      <div class="rc-id muted small">${esc(r.rid)}${r.isNew ? '（新規ルート）' : ''} ／ 歩いた区間 ${esc(r.origin)}${r.rev ? '（逆向きに歩いた）' : ''}${fileNote(r.nos[0])}</div>
       <div class="rc-buttons">
         <button type="button" class="btn btn-ok" data-action="ok">OK <kbd>O</kbd></button>
         <button type="button" class="btn btn-ng" data-action="ng">NG <kbd>N</kbd></button>
-        ${r.st.status !== STATUS.todo ? '<button type="button" class="btn btn-small" data-action="todo">未判断に戻す</button>' : ''}
+        ${r.st.status !== base ? `<button type="button" class="btn btn-small" data-action="reset">${base === STATUS.new ? 'New に戻す' : '未判断に戻す'}</button>` : ''}
       </div>
       ${ng ? `
       <div class="row ng-reason">
@@ -438,7 +463,8 @@ function routeCardHtml(r) {
           <button type="button" class="btn btn-small ${state.mode === 'rangeStart' ? 'active' : ''}" data-action="pick-start">始めを地図で選ぶ</button>
           <button type="button" class="btn btn-small ${state.mode === 'rangeEnd' ? 'active' : ''}" data-action="pick-end">終わりを地図で選ぶ</button>
           ${s.range && r.auto ? '<button type="button" class="btn btn-small" data-action="range-auto">自動に戻す</button>' : ''}
-          ${!r.auto ? '<button type="button" class="btn btn-small" data-action="route-remove">このルートを外す</button>' : ''}
+          ${!r.auto && !r.isNew ? '<button type="button" class="btn btn-small" data-action="route-remove">このルートを外す</button>' : ''}
+          ${r.isNew ? '<button type="button" class="btn btn-small" data-action="new-remove">新規ルートをやめる</button>' : ''}
         </div>
         <div class="row">
           <span class="row-label">除外</span>
@@ -456,15 +482,11 @@ function routeCardHtml(r) {
         <div class="row">
           <label><input type="checkbox" data-field="cutEnds" ${r.st.cutEnds ? 'checked' : ''}> 端点付近の寄り道・行き過ぎを切る</label>
         </div>
-        <div class="row">
-          <span class="row-label">${esc(r.sId)}側</span>${joinSel('joinStart', r.st.joinStart)}
-          <span class="row-label">${esc(r.eId)}側</span>${joinSel('joinEnd', r.st.joinEnd)}
-          <div class="muted small full">端点までを直線でつなぐか、既存ルートの線を足してつなぐかを選びます。</div>
-        </div>
+        ${joinRow}
       </div>
       <div data-live="removed">${removedHtml(r)}</div>
       <div class="legend small">
-        <span><i class="ln sel"></i>新ルート</span><span><i class="ln old"></i>既存ルート</span>
+        <span><i class="ln sel"></i>新ルート</span>${r.isNew ? '' : '<span><i class="ln old"></i>既存ルート</span>'}
         <span><i class="pt used"></i>使う点</span><span><i class="pt drop"></i>自動で外した点</span><span><i class="pt excl"></i>除外した点</span>
       </div>
     </div>
@@ -474,12 +496,14 @@ function routeCardHtml(r) {
 function statHtml(r) {
   const s = r.stat;
   const f = (x) => x.toFixed(0);
+  // 新規ルートは既存ルートがないので、既存の欄は「—」
+  const old = (x, unit = '') => (x == null ? '—' : `${unit ? f(x) : x}${unit}`);
   return `
     <table class="stat">
       <tr><th></th><th>新</th><th>既存</th></tr>
-      <tr><td>点数</td><td>${s.count}</td><td>${s.oldCount}</td></tr>
-      <tr><td>長さ</td><td>${f(s.len)}m</td><td>${f(s.oldLen)}m</td></tr>
-      <tr><td>既存とのずれ</td><td colspan="2">平均 ${f(s.devAvg)}m ／ 最大 ${f(s.devMax)}m</td></tr>
+      <tr><td>点数</td><td>${s.count}</td><td>${old(s.oldCount)}</td></tr>
+      <tr><td>長さ</td><td>${f(s.len)}m</td><td>${old(s.oldLen, 'm')}</td></tr>
+      <tr><td>既存とのずれ</td><td colspan="2">${r.isNew ? '—（新規ルート）' : `平均 ${f(s.devAvg)}m ／ 最大 ${f(s.devMax)}m`}</td></tr>
       <tr><td>端点とのすき間</td><td colspan="2">${esc(r.sId)}側 ${f(s.gapStart)}m ／ ${esc(r.eId)}側 ${f(s.gapEnd)}m</td></tr>
     </table>`;
 }
@@ -506,7 +530,7 @@ function unusedHtml(u) {
       <span>${label}</span><span class="muted small">${esc(u.reason)}</span>
       <div class="full">
         <button type="button" class="btn btn-small" data-action="use-pass" data-rid="${esc(u.rid)}" data-range="${u.a}-${u.b}">こちらを使う</button>
-        <span class="muted small">${esc(u.rid)} を、この区間で作り直します（判断は未判断に戻ります）</span>
+        <span class="muted small">${esc(u.rid)} を、この区間で作り直します（判断は${isNewRoute(u.rid) ? ' New ' : '未判断'}に戻ります）</span>
       </div>
     </div>`;
   }
@@ -520,11 +544,12 @@ function unusedHtml(u) {
     <div class="unused">
       <span>${label}</span><span class="muted small">既存ルートなし</span>
       <div class="full">
+        <button type="button" class="btn btn-small" data-action="new-route" data-range="${u.a}-${u.b}" data-start="${esc(u.A)}" data-end="${esc(u.B)}">新規ルートとする</button>
         <select data-unused="${u.a}-${u.b}">
           <option value="">当てるルートを選ぶ…</option>
           ${cands.map((rid) => `<option>${esc(rid)}</option>`).join('')}
         </select>
-        <span class="muted small">選ぶと、この区間をそのルートに使います（区間は後から地図で調整できます）</span>
+        <span class="muted small">「新規ルートとする」で ${esc(u.A)} → ${esc(u.B)} の新しいルート（New）にするか、当てる既存ルートを選びます（区間は後から地図で調整できます）</span>
       </div>
     </div>`;
 }
@@ -573,7 +598,7 @@ function onPanelClick(e) {
       break;
     case 'ok': setStatus(rid, STATUS.ok); break;
     case 'ng': setStatus(rid, STATUS.ng); break;
-    case 'todo': setStatus(rid, STATUS.todo); break;
+    case 'reset': setStatus(rid, baseStatus(rid)); break;
     case 'pick-start': setMode(state.mode === 'rangeStart' ? 'exclude' : 'rangeStart'); break;
     case 'pick-end': setMode(state.mode === 'rangeEnd' ? 'exclude' : 'rangeEnd'); break;
     case 'range-auto': delete rd(rid).range; changed(); break;
@@ -591,11 +616,34 @@ function onPanelClick(e) {
       // 「使わなかった区間」の別の通過に切り替える（区間を指定すると、analyzer がその通過を使う）
       const s = rd(el.dataset.rid);
       s.range = el.dataset.range.split('-').map(Number);
-      s.status = STATUS.todo;
+      s.status = baseStatus(el.dataset.rid);
       state.dirty = true;
       selectRoute(el.dataset.rid);
       break;
     }
+    case 'new-route': {
+      // 「使わなかった区間」（既存ルートなし）を新規ルートにする。向きは歩いた向き（区間の始め → 終わり）
+      const { start, end } = el.dataset;
+      const [a, b] = el.dataset.range.split('-').map(Number);
+      const id = newRouteId(start, end, (x) => state.base.routes.has(x) || x in state.dec.routes);
+      const s = { status: STATUS.new, newRoute: { startPoint: start, endPoint: end } };
+      // 同じ2点の間を何度も歩いていれば、最初の区間が自動で使われる。押したのがそれでなければ区間を指定する
+      const pair = (x, y) => [x, y].sort().join('|');
+      const first = state.ana.unused.find((u) => !u.rid && u.reason === '既存ルートなし' && pair(u.A, u.B) === pair(start, end));
+      if (first && first.a !== a) s.range = [a, b];
+      state.dec.routes[id] = s;
+      state.dirty = true;
+      selectRoute(id);
+      toast(`${start} → ${end} を新規ルート（${id}）にしました`);
+      break;
+    }
+    case 'new-remove':
+      if (confirm(`新規ルート ${rid} をやめますか？\nこの区間は「使わなかった区間」に戻ります。`)) {
+        delete state.dec.routes[rid];
+        state.selected = null;
+        changed();
+      }
+      break;
     default:
   }
 }
@@ -671,7 +719,7 @@ function onKey(e) {
   if (k === 'arrowdown' || k === 'j') { moveSelection(1); e.preventDefault(); return; }
   if (k === 'arrowup' || k === 'k') { moveSelection(-1); e.preventDefault(); return; }
   if (!state.selected) return;
-  const status = { o: STATUS.ok, n: STATUS.ng, u: STATUS.todo }[k];
+  const status = { o: STATUS.ok, n: STATUS.ng, u: baseStatus(state.selected) }[k];
   if (!status) return;
   e.preventDefault();   // N のあとは理由の欄へ移るので、押した文字が欄に入らないようにする
   setStatus(state.selected, status);

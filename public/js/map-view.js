@@ -17,11 +17,12 @@ export const COLORS = {
   todo: '#e8710a',  // 未判断
   ok: '#1e8e3e',    // OK
   ng: '#80868b',    // NG
+  new: '#9334e6',   // New（新規ルート）
   sel: '#d93025',   // 選んだルート
   old: '#1a73e8',   // 既存ルート
   track: '#9aa0a6', // GPXの軌跡
 };
-const STATUS_COLOR = { '未判断': COLORS.todo, 'OK': COLORS.ok, 'NG': COLORS.ng };
+const STATUS_COLOR = { '未判断': COLORS.todo, 'OK': COLORS.ok, 'NG': COLORS.ng, 'New': COLORS.new };
 
 export class MapView {
   // handlers: { onPointsClick(近くの点の番号[近い順], クリックしたルートID または null) }
@@ -103,10 +104,12 @@ export class MapView {
         this.h.onPointsClick(this.pointsNear(e.latlng, 18), r.rid);
       });
     }
-    // 選んだルート：既存（青の点線）と新（赤）
+    // 選んだルート：既存（青の点線。新規ルートにはない）と新（赤）
     if (sel) {
-      L.polyline(sel.oldLine, { color: COLORS.old, weight: 5, opacity: 0.8, dashArray: '8 8', interactive: false, renderer: this.r.sel })
-        .addTo(this.g.sel);
+      if (sel.oldLine.length) {
+        L.polyline(sel.oldLine, { color: COLORS.old, weight: 5, opacity: 0.8, dashArray: '8 8', interactive: false, renderer: this.r.sel })
+          .addTo(this.g.sel);
+      }
       L.polyline(sel.newLine, { color: COLORS.sel, weight: 6, opacity: 0.85, interactive: false, renderer: this.r.sel })
         .addTo(this.g.sel);
     }

@@ -57,21 +57,24 @@ export function joinGpx(list) {
 }
 
 // 基準geojson を読み込む
-// 戻り値: { gps: Map(ID → [lat, lon]), routes: Map(ルートID → feature), byPair: Map('始点|終点' → ルートID) }
+// 戻り値: { gps: Map(ID → [lat, lon]), pointGPS: Map(ID → geojson の座標 [lon, lat, 標高]),
+//          routes: Map(ルートID → feature), byPair: Map('始点|終点' → ルートID) }
+//   pointGPS は新規ルートの startPointGPS / endPointGPS に使う（既存ルートと同じ形にする）
 export function readBase(text) {
   const d = JSON.parse(text);
   if (!d || !Array.isArray(d.features)) throw new Error('geojson の形式ではありません');
-  const gps = new Map(), routes = new Map(), byPair = new Map();
+  const gps = new Map(), pointGPS = new Map(), routes = new Map(), byPair = new Map();
   for (const f of d.features) {
     const pr = f.properties || {};
     if (pr.type === 'ポイントGPS') {
       const c = f.geometry.coordinates;
       gps.set(pr.id, [c[1], c[0]]);
+      pointGPS.set(pr.id, c);
     } else if (pr.type === 'route') {
       routes.set(pr.id, f);
       byPair.set(`${pr.startPoint}|${pr.endPoint}`, pr.id);
     }
   }
   if (!gps.size || !routes.size) throw new Error('ポイントGPS とルートを含む geojson を選んでください');
-  return { gps, routes, byPair };
+  return { gps, pointGPS, routes, byPair };
 }

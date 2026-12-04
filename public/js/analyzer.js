@@ -4,8 +4,10 @@
 // {
 //   global:  { loopM, trimM, dupM, snapM, endM },                 // 全体の設定
 //   renames: { [印の番号]: 'B-34' | 'メモ' },                       // 印の読み替え
-//   routes:  { [ルートID]: { status: '未判断'|'OK'|'NG', range: [a, b] | null, exclude: [番号...],
-//                             loopM: number|null, cutEnds: bool, joinStart: '直線'|'既存ルート', joinEnd: … } }
+//   routes:  { [ルートID]: { status: '未判断'|'OK'|'NG'|'New', range: [a, b] | null, exclude: [番号...],
+//                             loopM: number|null, cutEnds: bool, joinStart: '直線'|'既存ルート', joinEnd: …,
+//                             ngReason: 'NGの理由',
+//                             newRoute: { startPoint, endPoint } } }   // 新規ルート（基準geojson にないルート）のときだけ
 // }
 import { setOrigin, dist, polyDist, nearestSeg, polyLength } from './geo.js';
 
@@ -18,7 +20,8 @@ export const GLOBAL_LABELS = {
   endM: ['軌跡の最初と最後を端点とみなす距離', '各GPXの軌跡の最初・最後に印がなくても、この距離以内に既存ポイントがあれば端点とみなす'],
 };
 export const WARN = { gap: 40, dev: 50, mark: 50 };
-export const STATUS = { todo: '未判断', ok: 'OK', ng: 'NG' };
+// New: 「使わなかった区間」から新規ルートにしたもの（OK と同じく geojson に出力する）
+export const STATUS = { todo: '未判断', ok: 'OK', ng: 'NG', new: 'New' };
 export const JOIN = { line: '直線', old: '既存ルート' };
 
 const DASHES = '‐‑‒–—―−－ーｰ';
@@ -77,7 +80,16 @@ export function fmtNos(nos) {
 export function analyze(base, gpx, dec) {
   const g = { ...DEFAULT_GLOBAL, ...(dec.global || {}) };
   const { pts, P } = gpx;
-  const { gps, routes, byPair } = base;
+  const { gps } = base;
+  // 新規ルートも既存ルートと同じように当てはめる（基準geojson の Map は変えず、写しに加える）。
+  // こうすると、同じ区間を別の時間にも歩いていれば「別の通過」として切り替えられる
+  const routes = new Map(base.routes), byPair = new Map(base.byPair);
+  for (const [rid, s] of Object.entries(dec.routes || {})) {
+    const nr = s.newRoute;
+    if (!nr || routes.has(rid) || !gps.has(nr.startPoint) || !gps.has(nr.endPoint)) continue;
+    routes.set(rid, newRouteFeature(rid, nr, base));
+    byPair.set(`${nr.startPoint}|${nr.endPoint}`, rid);
+  }
   setOrigin(pts.reduce((s, p) => s + p.lat, 0) / pts.length);
   const warns = [];
 
@@ -186,6 +198,7 @@ export function analyze(base, gpx, dec) {
   }
   for (const rid of ids) {
     const s = dec.routes?.[rid] || {};
+    const isNew = !!s.newRoute;
     const st = {
       status: s.status || STATUS.todo,
       exclude: new Set(s.exclude || []),
@@ -194,8 +207,9 @@ export function analyze(base, gpx, dec) {
       trimM: g.trimM,
       dupM: g.dupM,
       cutEnds: s.cutEnds ?? true,
-      joinStart: s.joinStart || JOIN.line,
-      joinEnd: s.joinEnd || JOIN.line,
+      // 新規ルートには既存ルートの線がないので、端点までは直線でつなぐ
+      joinStart: isNew ? JOIN.line : s.joinStart || JOIN.line,
+      joinEnd: isNew ? JOIN.line : s.joinEnd || JOIN.line,
     };
     let nos, rev, origin, rangeUser = false;
     const a = auto.get(rid);
@@ -213,7 +227,7 @@ export function analyze(base, gpx, dec) {
       ({ nos, rev, origin } = a);
     }
     const res = buildRoute(rid, nos, rev, st, ctx);
-    list.push({ rid, nos, rev, origin, st, rangeUser, auto: !!a, ...res });
+    list.push({ rid, nos, rev, origin, st, rangeUser, auto: !!a, isNew, ...res });
   }
   return { marks, unused, routes: list, warns, global: g };
 }
@@ -226,10 +240,30 @@ function walkReversed(nos, rid, { P, gps, routes }) {
   return dist(a, E) + dist(b, S) < dist(a, S) + dist(b, E);
 }
 
+// 新規ルートの feature（線はまだない）。properties は既存ルートと同じ形にする
+export function newRouteFeature(rid, { startPoint, endPoint }, { pointGPS }) {
+  return {
+    type: 'Feature',
+    properties: {
+      type: 'route', id: rid, startPoint, endPoint,
+      startPointGPS: pointGPS.get(startPoint), endPointGPS: pointGPS.get(endPoint),
+    },
+    geometry: { type: 'LineString', coordinates: [] },
+  };
+}
+
+// 新規ルートのID: 既存ルートと同じ route_<始点>_to_<終点>（使われていれば _2, _3 … を付ける）
+export function newRouteId(startPoint, endPoint, used) {
+  const id = `route_${startPoint}_to_${endPoint}`;
+  if (!used(id)) return id;
+  for (let k = 2; ; k++) if (!used(`${id}_${k}`)) return `${id}_${k}`;
+}
+
 // ===== ルート1本を作る =====
 export function buildRoute(rid, nos, rev, st, { P, gps, routes }) {
   const f = routes.get(rid);
   const pr = f.properties;
+  const isNew = !f.geometry.coordinates.length;   // 新規ルート（既存ルートの線がない）
   const sId = pr.startPoint, eId = pr.endPoint;
   const S = gps.get(sId), E = gps.get(eId);
   const [A, B] = rev ? [E, S] : [S, E];   // 歩いた順の始点・終点
@@ -313,12 +347,13 @@ export function buildRoute(rid, nos, rev, st, { P, gps, routes }) {
     geometry: { type: 'LineString', coordinates: coords },
   };
   const newFull = [S, ...coords.map((c) => [c[1], c[0]]), E];
-  const dev = newFull.map((p) => polyDist(p, oldFull));
   const gaps = { [sId]: dist(newFull[0], newFull[1]), [eId]: dist(newFull[newFull.length - 2], newFull[newFull.length - 1]) };
+  // 新規ルートは既存ルートと比べられないので、既存の欄は null にする
+  const dev = isNew ? null : newFull.map((p) => polyDist(p, oldFull));
   const stat = {
-    count: coords.length, oldCount: oldFull.length - 2,
-    len: polyLength(newFull), oldLen: polyLength(oldFull),
-    devAvg: dev.reduce((s, x) => s + x, 0) / dev.length, devMax: Math.max(...dev),
+    count: coords.length, oldCount: isNew ? null : oldFull.length - 2,
+    len: polyLength(newFull), oldLen: isNew ? null : polyLength(oldFull),
+    devAvg: isNew ? null : dev.reduce((s, x) => s + x, 0) / dev.length, devMax: isNew ? null : Math.max(...dev),
     gapStart: gaps[sId], gapEnd: gaps[eId],
   };
   const warns = [];
@@ -327,7 +362,7 @@ export function buildRoute(rid, nos, rev, st, { P, gps, routes }) {
     if (gid in added) warns.push(`${gid}側は既存ルートの線を${added[gid]}点足してつないでいます`);
     else if (gaps[gid] > WARN.gap) warns.push(`${gid}側は最後の点から ${gid} まで ${gaps[gid].toFixed(0)}m を直線でつないでいます`);
   }
-  return { sId, eId, feature, kept, removed, stat, warns, newLine: newFull, oldLine: oldFull };
+  return { sId, eId, feature, kept, removed, stat, warns, newLine: newFull, oldLine: isNew ? [] : oldFull };
 }
 
 // 小数5桁に丸める

@@ -20,7 +20,7 @@ public/            アプリ本体（GitHub Pages で公開するフォルダ）
     analyzer.js    GPXを既存ルートに当てはめ、ルートの線を作る処理
     map-view.js    地図の表示（Leaflet・国土地理院タイル）
     readers.js     GPX・基準geojsonの読み込み（複数のGPXのまとめも）
-    files.js       ファイルの出力
+    files.js       ファイルの出力（geojson・判断ファイル）
     geo.js         距離の計算
 .github/workflows/
   pages.yml        public を GitHub Pages に公開する
@@ -56,8 +56,12 @@ python -m http.server 8000 --directory public
 4. **出力する**：「ファイル(GeoJSON)出力」で、OK としたルートすべてを geojson に出力します（未判断・NG のルートは含みません）。
    - 保存先のフォルダとファイル名を選ぶ画面が出ます。2回目からは前回のフォルダから始まります。
    - ファイル名の初期値は `<GPX名>.geojson`。複数のGPXのときは `<最初のGPX名>_ほか<N>件.geojson` です。
+   - GPX名が `yyyymmdd` の日付で始まるときは、その日付を出力した日に替えます（例: `20261022-箕面川ダム.gpx` を 2026年12月4日に出力すると `20261204-箕面川ダム.geojson`）。
    - 保存先を選べるのは Chrome・Edge です。ほかのブラウザではダウンロードフォルダに保存されます。
-   - OK / NG や調整の内容はファイルに残りません。画面を閉じたり別のGPXを開いたりすると、最初からになります。
+5. **判断ファイルを出力する**（必要なとき）：「判断ファイル出力」で、OK / NG・未判断と調整の内容を判断ファイルに出力します。
+   - 保存先の選び方は geojson と同じです（前回 geojson を保存したフォルダから始まります）。
+   - ファイル名の初期値は `<GPX名>-判断.json`。複数のGPXのときは `<最初のGPX名>_ほか<N>件-判断.json` です。先頭の `yyyymmdd` の日付を出力した日に替えるのも geojson と同じです。
+   - 判断ファイルは記録用で、この画面に読み込んで続きから再開することはできません。画面を閉じたり別のGPXを開いたりすると、判断は最初からになります。
 
 「クリア」を押すと、読み込んだ基準geojson・GPX と OK / NG・調整をすべて消し、最初の状態（地図の位置も）に戻します。出力していない判断があっても消えるので、確認が出ます。
 
@@ -98,3 +102,33 @@ python -m http.server 8000 --directory public
 | 立ち止まりの間隔 | 8m | 直前の点からこの距離以内の点は捨てる |
 | 既存にないIDを読み替える距離 | 50m | |
 | 軌跡の最初と最後を端点とみなす距離 | 50m | 各GPXの最初・最後に印がなくても、近くの既存ポイントを端点とみなす |
+
+## 判断ファイル（…-判断.json）
+
+```json
+{
+  "app": "gpx2routes", "version": 2, "savedAt": "2026-12-04T01:23:45.678Z",
+  "base": "MapGPS-20261203_P174_R261_S0.geojson",
+  "gpx": [{ "name": "20261022-箕面川ダム.gpx", "first": 1, "last": 308 }],
+  "pointCount": 308,
+  "global": { "loopM": 15, "trimM": 15, "dupM": 8, "snapM": 50, "endM": 50 },
+  "renames": { "274": "B-34" },
+  "routes": {
+    "route_B-35_to_E-08": { "status": "OK", "joinEnd": "既存ルート" },
+    "route_B-34_to_B-35": { "status": "NG" },
+    "route_F-03_to_B-34": { "status": "OK", "exclude": [100, 101], "loopM": 5, "range": [71, 152] },
+    "route_F-02_to_F-03": { "status": "未判断" }
+  }
+}
+```
+
+| 項目 | 内容 |
+|---|---|
+| `base` | 基準geojson のファイル名 |
+| `gpx` | 読み込んだGPX（並べた順）。`first`・`last` はそのGPXの最初と最後の点の番号 |
+| `pointCount` | 点の数（すべてのGPXの合計） |
+| `global` | 全体の設定 |
+| `renames` | 「GPXの印」で選んだ読み替え（点の番号 → 既存ポイントID、または `メモ`） |
+| `routes` | 一覧のすべてのルート。`status`（OK / NG / 未判断）のほかは、調整したものだけ書く：`range`（指定した区間）、`exclude`（除外した点）、`loopM`（寄り道の距離）、`cutEnds`（端点付近を切るか）、`joinStart`・`joinEnd`（つなぎ方） |
+
+番号はGPXの全trkptを先頭から数えた通し番号（1から）です。複数のGPXでは、並べた順にGPXをまたいで続きます。

@@ -101,7 +101,6 @@ kbd {
 .slot-label { font-size: 12px; color: var(--muted); }
 .slot-name { font-weight: 600; max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dirty {
-  margin-left: auto;
   padding: 1px 8px;
   border-radius: 99px;
   font-size: 12px;
@@ -109,8 +108,8 @@ kbd {
   color: var(--todo);
   font-weight: 600;
 }
-#btnExport { margin-left: auto; }
-.dirty:not([hidden]) + #btnExport { margin-left: 0; }
+/* 出力の2つのボタン（と「未出力」）は右端に寄せる */
+#btnDecision { margin-left: auto; }
 
 /* ===== ボタン ===== */
 .btn {

@@ -1,5 +1,6 @@
 // GPX2Routes: 画面全体の制御
 // 流れ: 基準geojson と GPX を読み込む → ルートごとに地図を見て OK / NG・調整 → ファイル(GeoJSON)出力（OK のルート）
+//       判断の内容は、必要なら「判断ファイル出力」で記録として書き出す
 import { readGpx, joinGpx, readBase } from './readers.js';
 import {
   analyze, DEFAULT_GLOBAL, GLOBAL_LABELS, STATUS, JOIN, nearestIds, timeStr, fmtNos, isIdLike,
@@ -42,11 +43,46 @@ function changed() {
   update();
 }
 
-// 出力のファイル名: GPXが1つなら <GPX名>.geojson、複数なら <最初のGPX名>_ほかN件.geojson
-function outName() {
+// 出力のファイル名のもと: GPXが1つなら <GPX名>、複数なら <最初のGPX名>_ほかN件
+// GPX名が yyyymmdd の日付で始まっていれば、その日付を出力日（今日）に替える
+// geojson は <もと>.geojson、判断ファイルは <もと>-判断.json
+function outStem() {
   const [first, ...rest] = state.gpx.files;
-  const stem = first.name.replace(/\.gpx$/i, '');
-  return rest.length ? `${stem}_ほか${rest.length}件.geojson` : `${stem}.geojson`;
+  const stem = withOutputDate(first.name.replace(/\.gpx$/i, ''));
+  return rest.length ? `${stem}_ほか${rest.length}件` : stem;
+}
+
+// 名前の先頭の yyyymmdd を今日の日付に替える（実在する日付で、後ろに数字が続かないときだけ）
+function withOutputDate(name) {
+  const m = /^(\d{4})(\d{2})(\d{2})(?!\d)/.exec(name);
+  if (!m) return name;
+  const [y, mo, d] = m.slice(1).map(Number);
+  const t = new Date(y, mo - 1, d);
+  if (t.getFullYear() !== y || t.getMonth() !== mo - 1 || t.getDate() !== d) return name;
+  return ymd(new Date()) + name.slice(8);
+}
+
+const ymd = (t) => `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}`;
+
+// 判断ファイルの中身: 読み込んだファイル・全体の設定・印の読み替えと、ルートごとの判断。
+// ルートは今の一覧のすべて（未判断も含む）で、status のほかは調整したものだけを書く
+function decisionToSave() {
+  const routes = {};
+  for (const r of state.ana.routes) {
+    const c = { status: r.st.status };
+    for (const [k, v] of Object.entries(state.dec.routes[r.rid] || {})) {
+      if (k === 'status' || v == null || (Array.isArray(v) && !v.length)) continue;
+      c[k] = v;
+    }
+    routes[r.rid] = c;
+  }
+  return {
+    app: 'gpx2routes', version: 2, savedAt: new Date().toISOString(),
+    base: state.baseName,
+    gpx: state.gpx.files.map(({ name, first, last }) => ({ name, first, last })),
+    pointCount: state.gpx.pts.length,
+    global: state.dec.global, renames: state.dec.renames, routes,
+  };
 }
 
 // 番号の点が入っているGPX
@@ -126,7 +162,7 @@ async function exportGeojson() {
   const text = JSON.stringify({ type: 'FeatureCollection', features: ok.map((r) => r.feature) }, null, 2);
   let out;
   try {
-    out = await files.saveGeojson(outName(), text);
+    out = await files.saveFile(`${outStem()}.geojson`, text, files.KIND.geojson);
   } catch (e) {
     alert(`出力できませんでした: ${e.message}`);
     return;
@@ -135,6 +171,22 @@ async function exportGeojson() {
   toast(`OK のルート ${ok.length} 本を${out.downloaded ? 'ダウンロード' : '出力'}しました: ${out.name}${todo ? `（未判断 ${todo} 本は含みません）` : ''}`, 5000);
   state.dirty = false;
   renderHeader();
+}
+
+// ===== 判断ファイル出力 =====
+// OK / NG・未判断と調整の内容を、選んだフォルダ・ファイル名で書き出す（記録用。この画面への読み込みはしない）
+async function exportDecision() {
+  if (!state.ana) return;
+  const text = JSON.stringify(decisionToSave(), null, 2);
+  let out;
+  try {
+    out = await files.saveFile(`${outStem()}-判断.json`, text, files.KIND.decision);
+  } catch (e) {
+    alert(`判断ファイルを出力できませんでした: ${e.message}`);
+    return;
+  }
+  if (!out) return;   // 保存先を選ぶ画面でキャンセルした
+  toast(`判断ファイルを${out.downloaded ? 'ダウンロード' : '出力'}しました: ${out.name}`, 5000);
 }
 
 // ===== 操作 =====
@@ -242,6 +294,7 @@ function renderHeader() {
   $('gpxName').textContent = names.length > 1 ? `${names[0]} ほか${names.length - 1}件` : names[0] || '未選択';
   $('gpxName').title = names.join('\n');
   $('btnExport').disabled = !state.ana;
+  $('btnDecision').disabled = !state.ana;
   $('btnClear').disabled = !state.base && !state.gpx;
   $('dirtyMark').hidden = !state.dirty;
 }
@@ -262,7 +315,7 @@ function startHtml() {
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>画面を開くたびに選びます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
         ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
-        ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。')}
+        ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。上の「クリア」で、読み込んだファイルと判断をすべて消して最初からやり直せます。</p>
     </section>`;
@@ -614,6 +667,7 @@ function init() {
   $('btnBase').onclick = () => $('inBase').click();
   $('btnGpx').onclick = () => { if (confirmDiscard()) $('inGpx').click(); };
   $('btnExport').onclick = exportGeojson;
+  $('btnDecision').onclick = exportDecision;
   $('btnClear').onclick = clearAll;
   $('inBase').onchange = async (e) => { const [f] = await readFileInput(e.target); if (f) setBase(f.text, f.name); };
   $('inGpx').onchange = async (e) => { const list = await readFileInput(e.target); if (list.length) loadGpx(list); };

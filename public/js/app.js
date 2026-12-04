@@ -94,7 +94,10 @@ function loadGpx(list) {
   state.dirty = false;
   update();
   mapView.fitTrack(gpx);
-  if (read.length > 1) toast(`GPXを ${read.length} 件まとめて読み込みました`);
+  // 印（名前の付いた点）の数を知らせる。0 なら印を付ける前のGPXを選んでいないか気づける
+  const nMarks = gpx.pts.filter((p) => p.name).length;
+  const what = read.length > 1 ? `GPXを ${read.length} 件まとめて` : `GPX「${read[0].name}」を`;
+  toast(`${what}読み込みました（点 ${gpx.pts.length}・印 ${nMarks}）`, 5000);
   selectNextTodo(true);
 }
 

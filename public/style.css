@@ -251,6 +251,17 @@ details.sec[open] > summary { margin-bottom: 8px; }
   font-size: 12px;
   font-weight: 700;
 }
+.rc-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ng-reason input {
+  flex: 1;
+  min-width: 12em;
+  font: inherit;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
 .tag { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
 .rc-body { padding: 4px 10px 10px; border-top: 1px solid var(--border); }
 .rc-id { margin: 4px 0 8px; }

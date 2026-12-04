@@ -60,13 +60,18 @@ function withOutputDate(name) {
 const ymd = (t) => `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}`;
 
 // 判断ファイルの中身: 読み込んだファイル・全体の設定・印の読み替えと、ルートごとの判断。
-// ルートは今の一覧のすべて（未判断も含む）で、status のほかは調整したものだけを書く
+// ルートは今の一覧のすべて（未判断も含む）で、status のほかは調整したものと NG の理由だけを書く
 function decisionToSave() {
   const routes = {};
   for (const r of state.ana.routes) {
     const c = { status: r.st.status };
     for (const [k, v] of Object.entries(state.dec.routes[r.rid] || {})) {
       if (k === 'status' || v == null || (Array.isArray(v) && !v.length)) continue;
+      // NG の理由は、今 NG のときだけ書く（NG から OK などに変えたときの書きかけは書かない）
+      if (k === 'ngReason') {
+        if (r.st.status === STATUS.ng && v.trim()) c.ngReason = v.trim();
+        continue;
+      }
       c[k] = v;
     }
     routes[r.rid] = c;
@@ -229,11 +234,20 @@ function moveSelection(step) {
   selectRoute(next.rid);
 }
 
+// OK なら次の未判断のルートへ進む。NG は理由を書けるよう、このルートにとどまって理由の欄へ移る（Enter で次へ）
 function setStatus(rid, status) {
   rd(rid).status = status;
   state.dirty = true;
   update();
-  if (status !== STATUS.todo) selectNextTodo();
+  if (status === STATUS.ng) focusNgReason();
+  else if (status === STATUS.ok) selectNextTodo();
+}
+
+function focusNgReason() {
+  const input = document.querySelector('.route-card.selected [data-field="ngReason"]');
+  if (!input) return;
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function setMode(mode, rerender = true) {
@@ -322,7 +336,7 @@ function startHtml() {
       <ol class="steps">
         ${step(!!state.base, 1, '上の「基準geojson」の「読み込む」で、置き換え元の geojson（MapGPS-…geojson）を選びます。<br><small>画面を開くたびに選びます。</small>')}
         ${step(!!state.gpx, 2, '「GPX」の「読み込む」で GPX を選びます。<br><small>複数のGPXを一度に選ぶと、まとめて1つの geojson にします。</small>')}
-        ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します。必要なら区間・除外する点・つなぎ方を調整します。')}
+        ${step(false, 3, '右の一覧でルートを選び、地図を見て <b>OK</b> か <b>NG</b> を押します（NG は理由も書けます）。必要なら区間・除外する点・つなぎ方を調整します。')}
         ${step(false, 4, '「ファイル(GeoJSON)出力」で、保存先のフォルダとファイル名を選び、OK としたルートすべてを geojson に出力します。<br><small>OK / NG と調整の内容は「判断ファイル出力」で記録として出力できます。</small>')}
       </ol>
       <p class="muted">ファイルはこの画面にドラッグ＆ドロップしても開けます。基準geojson・GPX それぞれの「クリア」で、読み込んだファイルを消せます（GPX のクリアでは判断も消えます）。</p>
@@ -342,7 +356,7 @@ function panelHtml() {
         <span class="muted">／ ${routes.length} 本</span>
       </div>
       <div class="bar"><i class="ok" style="width:${(nOk / routes.length) * 100 || 0}%"></i><i class="ng" style="width:${(nNg / routes.length) * 100 || 0}%"></i></div>
-      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG ／ <kbd>U</kbd> 未判断に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
+      <p class="keys muted">キー操作: <kbd>O</kbd> OK ／ <kbd>N</kbd> NG（理由を書いて <kbd>Enter</kbd> で次へ） ／ <kbd>U</kbd> 未判断に戻す ／ <kbd>↑</kbd><kbd>↓</kbd> ルートの移動 ／ <kbd>Esc</kbd> 点選びをやめる</p>
     </section>
     ${warns.length ? `
     <details class="sec" data-open="warns" ${state.open.warns ? 'open' : ''}>
@@ -380,12 +394,16 @@ const STATUS_CLASS = { [STATUS.ok]: 'ok', [STATUS.ng]: 'ng', [STATUS.todo]: 'tod
 function routeCardHtml(r) {
   const sel = r.rid === state.selected;
   const cls = STATUS_CLASS[r.st.status];
+  const ng = r.st.status === STATUS.ng;
+  const reason = state.dec.routes[r.rid]?.ngReason || '';
+  // 閉じたカードには NG の理由を添える（開いたカードでは理由の欄に出す）
   const head = `
     <div class="rc-head" data-action="select">
       <span class="badge ${cls}">${r.st.status}</span>
       <span class="rc-title">${esc(r.sId)} <span class="arrow">—</span> ${esc(r.eId)}</span>
       ${r.warns.length ? `<span class="warn-dot" title="${esc(r.warns.join('\n'))}">!</span>` : ''}
       ${r.rangeUser || !r.auto ? '<span class="tag">区間指定</span>' : ''}
+      ${!sel && ng && reason ? `<span class="rc-reason muted small" title="NGの理由: ${esc(reason)}">${esc(reason)}</span>` : ''}
     </div>`;
   if (!sel) return `<div class="route-card ${cls}" data-rid="${esc(r.rid)}">${head}</div>`;
   const s = state.dec.routes[r.rid] || {};
@@ -404,6 +422,12 @@ function routeCardHtml(r) {
         <button type="button" class="btn btn-ng" data-action="ng">NG <kbd>N</kbd></button>
         ${r.st.status !== STATUS.todo ? '<button type="button" class="btn btn-small" data-action="todo">未判断に戻す</button>' : ''}
       </div>
+      ${ng ? `
+      <div class="row ng-reason">
+        <span class="row-label">NGの理由</span>
+        <input type="text" data-field="ngReason" value="${esc(reason)}" maxlength="200" placeholder="例: 通行止めで歩けなかった">
+        <div class="muted small full">書いたら Enter で次の未判断のルートへ進みます（空のままでもかまいません）。</div>
+      </div>` : ''}
       <div data-live="stat">${statHtml(r)}</div>
       <div data-live="warns">${warnsHtml(r)}</div>
 
@@ -578,6 +602,13 @@ function onPanelClick(e) {
 
 function onPanelInput(e) {
   const t = e.target;
+  // NGの理由は打つたびに覚えておく（パネルは作り直さない）
+  if (t.dataset.field === 'ngReason') {
+    rd(state.selected).ngReason = t.value;
+    state.dirty = true;
+    renderHeader();
+    return;
+  }
   if (t.dataset.field === 'loopM' && e.type === 'input') {
     rd(state.selected).loopM = +t.value;
     state.dirty = true;
@@ -588,6 +619,8 @@ function onPanelInput(e) {
 
 function onPanelChange(e) {
   const t = e.target;
+  // NGの理由は input で覚えてある。ここでパネルを作り直すと、欄から別のボタンへ移ったクリックが届かなくなる
+  if (t.dataset.field === 'ngReason') return;
   const rid = t.closest('.route-card')?.dataset.rid;
   if (t.dataset.field) {
     const s = rd(rid);
@@ -619,6 +652,14 @@ function onPanelToggle(e) {
   if (key) state.open[key] = e.target.open;
 }
 
+// NGの理由の欄で Enter を押したら、次の未判断のルートへ進む（日本語入力の変換を確定する Enter は除く）
+function onPanelKey(e) {
+  if (e.target.dataset?.field !== 'ngReason' || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.target.blur();
+  selectNextTodo();
+}
+
 function onKey(e) {
   if (e.target.closest?.('input, select, textarea, dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
@@ -630,9 +671,10 @@ function onKey(e) {
   if (k === 'arrowdown' || k === 'j') { moveSelection(1); e.preventDefault(); return; }
   if (k === 'arrowup' || k === 'k') { moveSelection(-1); e.preventDefault(); return; }
   if (!state.selected) return;
-  if (k === 'o') setStatus(state.selected, STATUS.ok);
-  else if (k === 'n') setStatus(state.selected, STATUS.ng);
-  else if (k === 'u') setStatus(state.selected, STATUS.todo);
+  const status = { o: STATUS.ok, n: STATUS.ng, u: STATUS.todo }[k];
+  if (!status) return;
+  e.preventDefault();   // N のあとは理由の欄へ移るので、押した文字が欄に入らないようにする
+  setStatus(state.selected, status);
 }
 
 // ===== ファイル選択・ドロップ =====
@@ -685,6 +727,7 @@ function init() {
   panel.addEventListener('click', onPanelClick);
   panel.addEventListener('input', onPanelInput);
   panel.addEventListener('change', onPanelChange);
+  panel.addEventListener('keydown', onPanelKey);
   panel.addEventListener('toggle', onPanelToggle, true);
   document.addEventListener('keydown', onKey);
 
